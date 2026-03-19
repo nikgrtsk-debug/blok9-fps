@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><meta charset="UTF-8"><title>HELLCAST</title>
+<!DOCTYPE html><html><head><meta charset="UTF-8"><title>БЛОК-9</title>
 <style>
 *{margin:0;padding:0}body{background:#000;overflow:hidden}
 canvas{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);image-rendering:pixelated}
@@ -15,11 +15,11 @@ justify-content:center;cursor:pointer;z-index:100;font-family:monospace;color:#c
 <canvas id="mm" width="96" height="96"></canvas>
 <div id="hud"><span id="shp" style="color:#f44">♥ 100</span><span id="sk">KILLS 0</span><span id="sa" style="color:#fa0">AMMO 50</span></div>
 <div id="dmg"></div>
-<div id="overlay"><h1>HELLCAST</h1><p>CLICK TO START — WASD move · Mouse look · LMB shoot · Shift run · 1/2/3 weapons · M map</p></div>
+<div id="overlay"><h1>БЛОК-9</h1><p>CLICK TO START — WASD move · Mouse look · LMB shoot · Shift run · 1/2/3 weapons · M map</p></div>
 <script>
 'use strict';
 // ═══ CONFIG ═══
-const W=640,H=360,TX=64,FOV=Math.PI/3,HALF=H>>1,FAR=20;
+const W=640,H=360,TX=64,FOV=Math.PI/3,HALF=H>>1,FAR=28;
 const cv=document.getElementById('c');cv.width=W;cv.height=H;
 const cx=cv.getContext('2d');cx.imageSmoothingEnabled=false;
 const IMG=cx.createImageData(W,H),D=IMG.data,D32=new Uint32Array(D.buffer);
@@ -29,66 +29,117 @@ const ZBC=new Float32Array(W);   // per-column z (for backward compat)
 function rsz(){const s=Math.min(innerWidth/W,innerHeight/(H+44));cv.style.width=W*s+'px';cv.style.height=H*s+'px'}
 rsz();onresize=rsz;
 
-// ═══ MAP 24×24 ═══
-const MW=24,MH=24,MAP=[
-[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,1],
-[1,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,1],
-[1,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,0,0,1],
-[1,0,0,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,1,1,0,1,1,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,1,1,0,1,1,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,4,0,0,0,0,0,0,0,0,0,0,2,2,2,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,2,2,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]];
+// ═══ MAP 32×32 — Soviet apartment district ═══
+// 1=panel 2=window 3=metal 4=asphalt(unused as wall) 5=fence 6=door
+const MW=32,MH=32,MAP=[
+[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,1,2,1,1,2,1,1,0,0,0,0,1,1,2,1,1,2,1,1,2,1,1,2,1,1,1,0,0,1],
+[1,0,1,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1],
+[1,0,1,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1],
+[1,0,1,0,0,1,1,0,0,1,0,0,0,0,1,0,0,0,1,1,0,0,1,1,0,0,0,0,1,0,0,1],
+[1,0,1,0,0,1,1,0,0,1,0,0,0,0,1,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,1],
+[1,0,1,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,1],
+[1,0,2,1,6,1,1,6,1,2,0,0,0,0,2,1,6,1,2,1,1,1,1,2,1,6,1,1,2,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,5,5,5,5,5,5,5,5,5,5,0,0,0,0,0,0,0,0,0,0,0,3,3,3,3,3,3,3,0,1],
+[1,0,5,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,5,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,5,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,5,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,5,5,5,0,5,5,5,5,5,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,0,3,3,3,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,2,1,1,2,1,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,1,2,1,2,1,1,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,0,0,0,0,0,1,0,0,0,0,1,0,0,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,0,0,0,0,0,1,0,0,0,0,1,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,0,0,1,0,0,1,0,0,0,0,2,1,6,1,6,1,1,2,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,2,1,6,1,6,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]];
 
-// ═══ FLOOR HEIGHTS ═══
-const FH=new Float32Array(MW*MH); // default 0
-// ramp cols 1-5 rows 14-17
-for(let x=1;x<=5;x++)for(let y=14;y<=17;y++)if(!MAP[y][x])FH[y*MW+x]=(y-13)/5*.25;
-// canyon rows 8,9,11,12 cols 14-21
-for(let x=14;x<=21;x++)[8,9,11,12].forEach(y=>{if(!MAP[y][x])FH[y*MW+x]=-.18});
-// bridge row 10 cols 12-21
-for(let x=12;x<=21;x++)if(!MAP[10][x])FH[10*MW+x]=x<14?.1+.1*(x-12):.38;
-// blood zone rows>=15
-for(let y=15;y<MH;y++)for(let x=0;x<MW;x++)if(!MAP[y][x]&&FH[y*MW+x]===0)FH[y*MW+x]=.25;
+// ═══ FLOOR HEIGHTS (flat urban — sidewalk curbs) ═══
+const FH=new Float32Array(MW*MH);
+// slight curb: sidewalks along buildings at row 10, 13
+for(let x=1;x<MW-1;x++){if(!MAP[10][x])FH[10*MW+x]=.04;if(!MAP[13][x])FH[13*MW+x]=.04}
+// park slightly lower
+for(let y=15;y<=18;y++)for(let x=3;x<=10;x++)if(!MAP[y][x])FH[y*MW+x]=-.03;
 
 let liftVal=0,liftDir=1;
-function cellFloor(mx,my){if(mx<0||mx>=MW||my<0||my>=MH)return 0;if(mx>=4&&mx<=5&&my>=10&&my<=11)return liftVal;return FH[my*MW+mx]}
+function cellFloor(mx,my){if(mx<0||mx>=MW||my<0||my>=MH)return 0;return FH[my*MW+mx]}
 const EYE=.41;
 
-// ═══ SECTOR: light + tint + ceiling + floor/ceil textures ═══
+// ═══ SECTOR: urban zones ═══
 function sec(x,y){
-    if(y>=9&&y<=13&&x>=6&&x<=12)return{l:.55,t:[.6,1,.65],cH:1.1,ft:3,ct:2};
-    if((y===8||y===9||y===11||y===12)&&x>=14)return{l:.65,t:[1.1,.7,.7],cH:2,ft:4,ct:2};
-    if(y===10&&x>=12&&x<=21)return{l:.95,t:[.92,.96,1.05],cH:2,ft:3,ct:3};
-    if(y>=15)return{l:.68,t:[1.3,.6,.6],cH:2,ft:4,ct:4};
-    if(x>=16&&y<=8)return{l:.75,t:[.7,.85,1.3],cH:1.4,ft:3,ct:3};
-    return{l:.95,t:[1,1,1],cH:2,ft:1,ct:2};
+    // Park interior (grass)
+    if(y>=14&&y<=19&&x>=2&&x<=11&&MAP[y][x]===0)
+        return{l:1.0,t:[.75,1.1,.75],cH:5,ft:8,ct:7};
+    // Parking lot
+    if(y>=14&&y<=20&&x>=23&&x<=29&&MAP[y][x]===0)
+        return{l:.85,t:[.9,.9,.95],cH:5,ft:7,ct:7};
+    // Building A interior (rows 3-9, cols 2-9)
+    if(y>=3&&y<=9&&x>=2&&x<=9&&MAP[y][x]===0)
+        return{l:.5,t:[1,.95,.85],cH:1.3,ft:7,ct:7};
+    // Building B interior (rows 3-9, cols 14-28)
+    if(y>=3&&y<=9&&x>=14&&x<=28&&MAP[y][x]===0)
+        return{l:.5,t:[1,.95,.85],cH:1.3,ft:7,ct:7};
+    // Building C (rows 21-26, cols 13-20)
+    if(y>=21&&y<=26&&x>=13&&x<=20&&MAP[y][x]===0)
+        return{l:.45,t:[1,.9,.8],cH:1.3,ft:7,ct:7};
+    // Building D (rows 23-27, cols 2-8)
+    if(y>=23&&y<=27&&x>=2&&x<=8&&MAP[y][x]===0)
+        return{l:.45,t:[1,.9,.8],cH:1.3,ft:7,ct:7};
+    // Courtyard (open, slightly green)
+    if(y>=21&&y<=27&&x>=9&&x<=12&&MAP[y][x]===0)
+        return{l:.95,t:[.85,1.0,.85],cH:5,ft:8,ct:7};
+    // Streets and sidewalks (default)
+    return{l:.9,t:[.88,.88,.92],cH:5,ft:7,ct:7};
 }
 
-// ═══ TEXTURES ═══
+// ═══ TEXTURES — procedural fallback + PNG loader ═══
 function lcg(s){s>>>=0;return()=>{s=(s*1664525+1013904223)>>>0;return s/0xFFFFFFFF}}
 function mkT(fn){const d=new Uint8ClampedArray(TX*TX*4);fn(d);return d}
+// Fallback procedural textures (indices 1-8)
+// 1=panel 2=window 3=metal 4=blood 5=fence 6=door 7=asphalt 8=grass
 const T=[null,
-mkT(d=>{const r=lcg(42);for(let y=0;y<TX;y++){const ro=(y>>3)&1,ox=ro?8:0;for(let x=0;x<TX;x++){const bx=(x+ox)%16,by=y%8,n=r()*.2,m=by===0||bx===0,i=(y*TX+x)*4;if(m){d[i]=80+n*20;d[i+1]=75+n*20;d[i+2]=70+n*20}else{d[i]=148+n*48;d[i+1]=62+n*26;d[i+2]=44+n*22}d[i+3]=255}}}),
-mkT(d=>{const r=lcg(999);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=r()*.24,c2=((x*3+y*7)%23===0)?-28:0,v=100+n*48+c2,i=(y*TX+x)*4;d[i]=v;d[i+1]=v;d[i+2]=v+10;d[i+3]=255}}),
-mkT(d=>{const r=lcg(77);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const s2=y%16===0||x%16===0,rv=y%16===2&&(x%16===2||x%16===13),n=r()*.12;let v=112+n*32;if(s2)v-=38;if(rv)v=215;const i=(y*TX+x)*4;d[i]=v-10;d[i+1]=v;d[i+2]=v+18;d[i+3]=255}}),
-mkT(d=>{const r=lcg(666);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=r(),st=Math.sin(x*.88+y*.42)*.4+.5,rv=88+n*68+st*38,i=(y*TX+x)*4;d[i]=rv;d[i+1]=4+n*14;d[i+2]=4+n*10;d[i+3]=255}})];
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*15,s=y%16===0,i=(y*TX+x)*4;d[i]=140+n+(s?-30:0);d[i+1]=145+n+(s?-30:0);d[i+2]=140+n+(s?-25:0);d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const win=y>16&&y<48&&x>8&&x<56,i=(y*TX+x)*4;if(win){d[i]=20;d[i+1]=30;d[i+2]=50}else{d[i]=140;d[i+1]=145;d[i+2]=140}d[i+3]=255}}),
+mkT(d=>{const r=lcg(77);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const s2=y%16===0||x%16===0,n=r()*.12;let v=112+n*32;if(s2)v-=38;const i=(y*TX+x)*4;d[i]=v-10;d[i+1]=v;d[i+2]=v+18;d[i+3]=255}}),
+mkT(d=>{const r=lcg(666);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=r(),rv=88+n*68,i=(y*TX+x)*4;d[i]=rv;d[i+1]=4+n*14;d[i+2]=4+n*10;d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const bar=x%8===0||y===0||y===63,i=(y*TX+x)*4;d[i]=bar?80:30;d[i+1]=bar?85:35;d[i+2]=bar?90:30;d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*20,i=(y*TX+x)*4;d[i]=90+n;d[i+1]=60+n;d[i+2]=30+n;d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*12,i=(y*TX+x)*4;d[i]=55+n;d[i+1]=55+n;d[i+2]=58+n;d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*20,i=(y*TX+x)*4;d[i]=30+n;d[i+1]=60+n;d[i+2]=25+n;d[i+3]=255}})];
+
+// Load PNG textures over fallbacks
+const TEX_NAMES=[null,'tex_panel','tex_window','tex_metal','tex_blood','tex_fence','tex_door','tex_asphalt','tex_grass'];
+async function loadTextures(){
+    for(let i=1;i<TEX_NAMES.length;i++){
+        try{const img=await loadSpriteImg('assets/'+TEX_NAMES[i]+'.png');T[i]=img;
+        }catch(e){console.warn('Missing tex:',TEX_NAMES[i])}
+    }
+}
+
+// ═══ DECORATIONS (sprite props) ═══
+let DECOR_SPRITES={};
+const DECORS=[
+    {x:4.5,y:16.5,type:'tree'},{x:8.5,y:15.5,type:'tree'},{x:5.5,y:18.5,type:'tree'},{x:9.5,y:18.5,type:'tree'},
+    {x:11.5,y:10.5,type:'bush'},{x:13.5,y:10.5,type:'bush'},{x:10.5,y:21.5,type:'bush'},{x:5.5,y:13.5,type:'bush'},{x:22.5,y:13.5,type:'bush'},
+    {x:10.5,y:1.5,type:'lamp'},{x:22.5,y:1.5,type:'lamp'},{x:10.5,y:11.5,type:'lamp'},{x:22.5,y:11.5,type:'lamp'},{x:10.5,y:29.5,type:'lamp'},{x:22.5,y:29.5,type:'lamp'},
+    {x:1.5,y:10.5,type:'barrel'},{x:29.5,y:10.5,type:'barrel'},{x:12.5,y:21.5,type:'barrel'},{x:9.5,y:27.5,type:'barrel'},{x:22.5,y:20.5,type:'barrel'},
+];
+async function loadDecorSprites(){
+    for(const n of['bush','tree','lamp','barrel']){
+        try{DECOR_SPRITES[n]=await loadSpriteImg('assets/decor_'+n+'.png')}catch(e){}
+    }
+}
 
 // ═══ ENEMY SPRITES — loaded from PNG assets ═══
 function loadSpriteImg(url){
@@ -530,16 +581,18 @@ const PROJ=[];  // {x,y,dx,dy,life,dmg}
 const HITS=[];  // {x,y,z,t} — world position + timer
 
 // ═══ STATE ═══
-const P={x:2.5,y:2.5,a:.785,z:0,hp:100,ammo:50,kills:0,bob:0,sT:0,dT:0,walk:false,vx:0,vy:0};
+const P={x:16.5,y:11.5,a:0,z:0,hp:100,ammo:50,kills:0,bob:0,sT:0,dT:0,walk:false,vx:0,vy:0};
 // [x, y, type]  0=imp 1=zombie 2=cacodemon 3=pinky
-// Validated: all positions are open cells (MAP[y][x]===0) and >4 units from player spawn (2.5,2.5)
 const E_SPAWNS=[
-    [11.5,2.5,0],[17.5,4.5,1],[20.5,7.5,0],  // main hall: imp, zombie, imp
-    [14.5,8.5,2],[18.5,7.5,3],                // canyon area: caco, pinky
-    [6.5,11.5,0],[3.5,14.5,3],                // near crypt: imp, pinky
-    [5.5,15.5,1],[10.5,18.5,0],               // blood zone: zombie, imp
-    [18.5,18.5,2],[14.5,21.5,1],              // blood zone far: caco, zombie
-    [20.5,2.5,0],[8.5,4.5,3],                 // extra: imp, pinky
+    [6.5,11.5,1],[26.5,11.5,0],               // street ambush
+    [5.5,5.5,1],[7.5,7.5,0],                  // Building A interior
+    [16.5,5.5,1],[20.5,7.5,0],[26.5,5.5,3],   // Building B interior
+    [6.5,17.5,0],[9.5,16.5,2],                // park
+    [26.5,17.5,1],[25.5,15.5,3],              // parking lot
+    [10.5,24.5,2],[11.5,22.5,0],              // courtyard
+    [16.5,23.5,1],[18.5,25.5,0],              // Building C
+    [4.5,25.5,3],                              // Building D
+    [15.5,29.5,1],[8.5,28.5,0],               // south street
 ];
 // Filter: only spawn if cell is open, not a wall, and >4 units from player
 const E=E_SPAWNS.filter(([x,y])=>{
@@ -898,8 +951,7 @@ for(let i=PROJ.length-1;i>=0;i--){
 for(let i=HITS.length-1;i>=0;i--){HITS[i].t-=dt;if(HITS[i].t<=0)HITS.splice(i,1)}
 // enemy hit flash
 for(const e of E){if(e.hitT>0)e.hitT=Math.max(0,e.hitT-dt);if(e.shootAnim>0)e.shootAnim=Math.max(0,e.shootAnim-dt)}
-// lift
-liftVal+=.003*dt*liftDir;if(liftVal>=.42){liftVal=.42;liftDir=-1}if(liftVal<=0){liftVal=0;liftDir=1}
+// no lift on urban map
 // player z follows floor
 const tz=cellFloor(P.x|0,P.y|0);P.z+=(tz-P.z)*Math.min(1,.28*dt);
 // enemy projectiles update
@@ -1592,6 +1644,29 @@ function render(){
         }
     }
 
+    // ── Decorations (trees, bushes, lamps, barrels) ──
+    const sortedD=DECORS.map(d=>({d,dist:Math.sqrt((P.x-d.x)**2+(P.y-d.y)**2)})).sort((a,b)=>b.dist-a.dist);
+    for(const{d:dc,dist:dd}of sortedD){
+        if(dd<.3||dd>FAR)continue;
+        const sd=DECOR_SPRITES[dc.type];if(!sd)continue;
+        let da=Math.atan2(dc.y-P.y,dc.x-P.x)-P.a;
+        while(da>Math.PI)da-=Math.PI*2;while(da<-Math.PI)da+=Math.PI*2;
+        if(Math.abs(da)>FOV/2+.3)continue;
+        const dsx=(.5+da/FOV)*W|0,dsh=Math.min(H*2,(H/dd)|0);
+        const df=cellFloor(dc.x|0,dc.y|0);
+        const dvOff=((ez2-(df+.5))/dd*H)|0;
+        const ddx2=dsx-(dsh>>1),ddy2=((HALF-dsh/2)|0)+dvOff;
+        for(let c=Math.max(0,ddx2);c<Math.min(W,ddx2+dsh);c++){
+            const tc=(((c-ddx2)/dsh)*64)|0;
+            for(let r=0;r<dsh;r++){const sr=ddy2+r;if(sr<0||sr>=H)continue;
+            if(ZB2[sr*W+c]<=dd)continue;
+            const tr2=((r/dsh)*64)|0,ti=(tr2*64+tc)<<2;
+            if(sd[ti+3]<80)continue;
+            const fog3=Math.max(.1,1-dd/FAR);
+            const i=(sr*W+c)<<2;
+            D[i]=(sd[ti]*fog3)|0;D[i+1]=(sd[ti+1]*fog3)|0;D[i+2]=(sd[ti+2]*fog3)|0;D[i+3]=255}}
+    }
+
     // ── Plasma projectiles ──
     for(const p of PROJ){
         const pdx=p.x-P.x,pdy=p.y-P.y;
@@ -1693,7 +1768,7 @@ function render(){
     document.getElementById('sa').textContent=w.name+' '+P.ammo;
 
     // minimap
-    if(showMap){const mc=document.getElementById('mm').getContext('2d'),T2=4;mc.clearRect(0,0,96,96);
+    if(showMap){const mc=document.getElementById('mm').getContext('2d'),T2=3;mc.clearRect(0,0,96,96);
     for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){mc.fillStyle=MAP[y][x]?'#555':'#111';mc.fillRect(x*T2,y*T2,T2-1,T2-1)}
     for(const e of E){mc.fillStyle=e.alive?'#f33':'#422';mc.fillRect(e.x*T2-1,e.y*T2-1,3,3)}
     mc.fillStyle='#0f0';mc.fillRect(P.x*T2-2,P.y*T2-2,5,5);
@@ -1703,8 +1778,8 @@ function render(){
 // ═══ LOOP ═══
 let last=0;
 function frame(ts){const dt=Math.min((ts-last)/16.67,3);last=ts;update(dt);render();requestAnimationFrame(frame)}
-// Load PNG sprites, then start game
-loadAllSprites().then(()=>{
+// Load PNG sprites + textures + decorations, then start game
+Promise.all([loadAllSprites(),loadTextures(),loadDecorSprites()]).then(()=>{
     requestAnimationFrame(ts=>{last=ts;requestAnimationFrame(frame)});
 }).catch(()=>{
     // fallback: start anyway with red squares
