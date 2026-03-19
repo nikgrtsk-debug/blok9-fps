@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>CHAIN BURST</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.3.2/pixi.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #000; overflow: hidden; user-select: none; }
+        canvas { display: block; }
+
+        #hud {
+            position: fixed; inset: 0;
+            pointer-events: none;
+            font-family: 'SF Mono', 'Fira Code', 'Courier New', monospace;
+        }
+
+        #score {
+            position: absolute;
+            top: 20px; left: 50%;
+            transform: translateX(-50%);
+            color: #fff;
+            font-size: 56px;
+            font-weight: 900;
+            letter-spacing: -1px;
+            text-shadow: 0 0 40px rgba(255,255,255,0.5);
+            transition: transform 0.1s cubic-bezier(0.34,1.56,0.64,1);
+            white-space: nowrap;
+        }
+
+        #combo-label {
+            position: absolute;
+            top: 90px; left: 50%;
+            transform: translateX(-50%);
+            font-size: 13px;
+            font-weight: bold;
+            letter-spacing: 5px;
+            text-transform: uppercase;
+            color: #FFD700;
+            text-shadow: 0 0 16px rgba(255,215,0,0.8);
+            opacity: 0;
+            transition: opacity 0.2s;
+            white-space: nowrap;
+        }
+
+        #shots-row {
+            position: absolute;
+            bottom: 40px; left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+        #shots-label {
+            color: rgba(255,255,255,0.25);
+            font-size: 10px;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+        }
+        #shot-pips { display: flex; gap: 10px; }
+        .pip {
+            width: 12px; height: 12px;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 0 10px #fff, 0 0 20px rgba(255,255,255,0.3);
+            transition: all 0.25s ease;
+        }
+        .pip.empty {
+            background: transparent;
+            border: 1.5px solid rgba(255,255,255,0.15);
+            box-shadow: none;
+        }
+
+        #best {
+            position: absolute;
+            top: 20px; right: 24px;
+            color: rgba(255,255,255,0.22);
+            font-size: 11px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            text-align: right;
+            line-height: 1.7;
+        }
+
+        #hint {
+            position: absolute;
+            bottom: 88px; left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255,255,255,0.18);
+            font-size: 11px;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            white-space: nowrap;
+            transition: opacity 0.5s;
+        }
+
+        /* Legend */
+        #legend {
+            position: absolute;
+            bottom: 40px; left: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .leg-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 10px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: rgba(255,255,255,0.3);
+        }
+        .leg-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        /* Round overlay */
+        #overlay {
+            position: fixed; inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.4s;
+            z-index: 50;
+            background: radial-gradient(ellipse at center, rgba(0,0,0,0.6) 0%, transparent 70%);
+        }
+        #overlay.show { opacity: 1; pointer-events: all; }
+        #overlay-box { text-align: center; cursor: pointer; }
+        #overlay-title {
+            color: #fff;
+            font-family: 'SF Mono', monospace;
+            font-size: 36px;
+            font-weight: 900;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            text-shadow: 0 0 40px rgba(255,255,255,0.6);
+            margin-bottom: 12px;
+        }
+        #overlay-stats {
+            color: rgba(255,255,255,0.35);
+            font-family: 'SF Mono', monospace;
+            font-size: 13px;
+            letter-spacing: 2px;
+            margin-bottom: 28px;
+            line-height: 2;
+        }
+        #overlay-cta {
+            color: rgba(255,255,255,0.18);
+            font-family: 'SF Mono', monospace;
+            font-size: 11px;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+
+<div id="hud">
+    <div id="score">0</div>
+    <div id="combo-label"></div>
+    <div id="best">РЕКОРД<br><span id="best-val">0</span></div>
+    <div id="hint">нажми для взрыва</div>
+    <div id="shots-row">
+        <span id="shots-label">заряды</span>
+        <div id="shot-pips"></div>
+    </div>
+    <div id="legend">
+        <div class="leg-item"><div class="leg-dot" style="background:#FF5500;box-shadow:0 0 6px #FF5500"></div>огонь — широкий радиус</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#11CCFF;box-shadow:0 0 6px #11CCFF"></div>лёд — замораживает соседей</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#AA33FF;box-shadow:0 0 6px #AA33FF"></div>войд — притягивает сферы</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#FFDD00;box-shadow:0 0 6px #FFDD00"></div>молния — прыгает к дальним</div>
+    </div>
+</div>
+
+<div id="overlay">
+    <div id="overlay-box">
+        <div id="overlay-title">РАУНД</div>
+        <div id="overlay-stats"></div>
+        <div id="overlay-cta">— нажми чтобы начать снова —</div>
+    </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ══════════════════════════════════════════════════════
+// CONFIG
+// ══════════════════════════════════════════════════════
+const C = {
+    N:           22,     // sphere count
+    R:           22,     // sphere radius px
+    SHOTS:        4,     // shots per round
+    TRIG_R:      80,     // click explosion radius
+    CHAIN_R:     90,     // sphere-to-sphere chain radius
+    MAX_SPD:    0.7,
+    DRIFT:     0.015,
+    DELAY:       70,     // ms between chain steps
+    PARTS:       28,     // particles per explosion
+};
+
+const TYPES = ['fire', 'ice', 'void', 'bolt'];
+const E = {
+    fire: { hex: 0xFF5500, glow: 0xFF9933 },
+    ice:  { hex: 0x11CCFF, glow: 0x88EEFF },
+    void: { hex: 0xAA33FF, glow: 0xDD88FF },
+    bolt: { hex: 0xFFDD00, glow: 0xFFFF77 },
+};
+const SYM = { fire: '✦', ice: '❄', void: '◈', bolt: '⚡' };
+
+// ══════════════════════════════════════════════════════
+// PIXI SETUP
+// ══════════════════════════════════════════════════════
+const app = new PIXI.Application({
+    width:           window.innerWidth,
+    height:          window.innerHeight,
+    backgroundColor: 0x000000,
+    antialias:       true,
+    resolution:      Math.min(window.devicePixelRatio || 1, 2),
+    autoDensity:     true,
+});
+document.body.insertBefore(app.view, document.body.firstChild);
+
+// Layers (bottom → top)
+const bgL      = new PIXI.Container();
+const sphereL  = new PIXI.Container();
+const fxL      = new PIXI.Container();
+const previewL = new PIXI.Container(); // never cleared between rounds
+const popupL   = new PIXI.Container();
+const flashL   = new PIXI.Container();
+app.stage.addChild(bgL, sphereL, fxL, previewL, popupL, flashL);
+
+// ── Starfield ────────────────────────────────────────
+function makeStarfield() {
+    bgL.removeChildren();
+    for (let i = 0; i < 160; i++) {
+        const g = new PIXI.Graphics();
+        const r = 0.3 + Math.random() * 1.3;
+        g.beginFill(0xFFFFFF, 0.08 + Math.random() * 0.25);
+        g.drawCircle(0, 0, r);
+        g.endFill();
+        g.x = Math.random() * app.screen.width;
+        g.y = Math.random() * app.screen.height;
+        bgL.addChild(g);
+    }
+}
+
+// ── Flash overlay ────────────────────────────────────
+const flashG = new PIXI.Graphics();
+flashG.blendMode = PIXI.BLEND_MODES.ADD;
+flashL.addChild(flashG);
+let flashA = 0;
+
+// ── Hover preview ────────────────────────────────────
+const previewG = new PIXI.Graphics();
+previewG.blendMode = PIXI.BLEND_MODES.ADD;
+previewL.addChild(previewG);
+
+// ══════════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════════
+let spheres    = [];
+let particles  = [];
+let shockwaves = [];
+let popups     = [];
+let score      = 0;
+let best       = parseInt(localStorage.getItem('cb_best') || '0');
+let combo      = 0;
+let maxCombo   = 0;
+let shots      = C.SHOTS;
+let active     = false;
+let processing = false;
+let uid        = 0;
+const shake    = { pow: 0 };
+
+// ══════════════════════════════════════════════════════
+// SPHERE FACTORY
+// ══════════════════════════════════════════════════════
+function makeSphereSprite(type) {
+    const { hex, glow } = E[type];
+    const R  = C.R;
+    const ct = new PIXI.Container();
+
+    // Outer aura
+    const aura = new PIXI.Graphics();
+    aura.beginFill(glow, 0.16);
+    aura.drawCircle(0, 0, R * 2.4);
+    aura.endFill();
+    aura.filters   = [new PIXI.BlurFilter(18)];
+    aura.blendMode = PIXI.BLEND_MODES.ADD;
+
+    // Inner glow
+    const glowG = new PIXI.Graphics();
+    glowG.beginFill(glow, 0.55);
+    glowG.drawCircle(0, 0, R * 1.35);
+    glowG.endFill();
+    glowG.filters   = [new PIXI.BlurFilter(7)];
+    glowG.blendMode = PIXI.BLEND_MODES.ADD;
+
+    // Core
+    const core = new PIXI.Graphics();
+    core.beginFill(hex);
+    core.drawCircle(0, 0, R);
+    core.endFill();
+
+    // Specular highlight
+    const spec = new PIXI.Graphics();
+    spec.beginFill(0xFFFFFF, 0.38);
+    spec.drawEllipse(-R * 0.27, -R * 0.29, R * 0.32, R * 0.19);
+    spec.endFill();
+
+    // Symbol
+    const sym = new PIXI.Text(SYM[type], {
+        fontSize:   R * 0.88,
+        fill:       0xFFFFFF,
+        fontWeight: 'bold',
+    });
+    sym.anchor.set(0.5, 0.52);
+
+    ct.addChild(aura, glowG, core, spec, sym);
+    return ct;
+}
+
+function spawnSphere(x, y, type) {
+    type     = type  ?? TYPES[Math.floor(Math.random() * TYPES.length)];
+    const W  = app.screen.width, H = app.screen.height, R = C.R;
+    const sx = x     ?? (R * 2 + Math.random() * (W - R * 4));
+    const sy = y     ?? (R * 2 + Math.random() * (H - R * 4));
+    const a  = Math.random() * Math.PI * 2;
+    const sp = 0.15  + Math.random() * C.MAX_SPD;
+
+    const sprite = makeSphereSprite(type);
+    sprite.x = sx; sprite.y = sy;
+    sphereL.addChild(sprite);
+
+    const s = {
+        id: uid++, type, sprite,
+        x: sx, y: sy,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        exploded: false,
+        phase: Math.random() * Math.PI * 2,
+        frozen: false, ft: 0,
+    };
+    spheres.push(s);
+    return s;
+}
+
+// ══════════════════════════════════════════════════════
+// FX
+// ══════════════════════════════════════════════════════
+function burst(x, y, type, count) {
+    count = count ?? C.PARTS;
+    const col = E[type].hex;
+
+    // Colored particles
+    for (let i = 0; i < count; i++) {
+        const a  = Math.random() * Math.PI * 2;
+        const sp = 3 + Math.random() * 9;
+        const r  = 2 + Math.random() * 4;
+        const g  = new PIXI.Graphics();
+        g.beginFill(col); g.drawCircle(0, 0, r); g.endFill();
+        g.blendMode = PIXI.BLEND_MODES.ADD;
+        g.x = x; g.y = y;
+        fxL.addChild(g);
+        particles.push({
+            g, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 1.5,
+            life: 1, d: 0.024 + Math.random()*0.026, grav: 0.14,
+        });
+    }
+    // White sparks
+    for (let i = 0; i < 10; i++) {
+        const a  = Math.random() * Math.PI * 2;
+        const sp = 6 + Math.random() * 13;
+        const g  = new PIXI.Graphics();
+        g.beginFill(0xFFFFFF, 0.9); g.drawCircle(0, 0, 2); g.endFill();
+        g.blendMode = PIXI.BLEND_MODES.ADD;
+        g.x = x; g.y = y;
+        fxL.addChild(g);
+        particles.push({
+            g, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 2.5,
+            life: 1, d: 0.038 + Math.random()*0.04, grav: 0.22,
+        });
+    }
+}
+
+function addShockwave(x, y, type, maxR) {
+    maxR = maxR ?? 110;
+    const g = new PIXI.Graphics();
+    g.blendMode = PIXI.BLEND_MODES.ADD;
+    fxL.addChild(g);
+    shockwaves.push({ g, x, y, type, r: 4, maxR, life: 1 });
+}
+
+function spawnLightning(x1, y1, x2, y2) {
+    const g    = new PIXI.Graphics();
+    g.blendMode = PIXI.BLEND_MODES.ADD;
+    const segs = 7;
+    const len  = Math.sqrt((x2-x1)**2 + (y2-y1)**2);
+    const nx   = -(y2-y1)/len, ny = (x2-x1)/len;
+    const pts  = [];
+    for (let i = 0; i <= segs; i++) {
+        const t  = i / segs;
+        const jt = (i > 0 && i < segs) ? (Math.random()-0.5)*28 : 0;
+        pts.push({ x: x1+(x2-x1)*t + nx*jt, y: y1+(y2-y1)*t + ny*jt });
+    }
+    g.lineStyle(2.5, 0xFFFF88, 0.9);
+    g.moveTo(pts[0].x, pts[0].y);
+    pts.forEach(p => g.lineTo(p.x, p.y));
+    g.lineStyle(1, 0xFFFFFF, 0.45);
+    g.moveTo(pts[0].x, pts[0].y);
+    pts.forEach(p => g.lineTo(p.x, p.y));
+    fxL.addChild(g);
+    setTimeout(() => { if (g.parent) fxL.removeChild(g); }, 180);
+}
+
+function scorePopup(x, y, text, col) {
+    const t = new PIXI.Text(text, {
+        fontSize: 20, fontWeight: 'bold',
+        fill: col ?? 0xFFFFFF,
+        dropShadow: true, dropShadowColor: 0x000000, dropShadowDistance: 2,
+    });
+    t.anchor.set(0.5);
+    t.x = x + (Math.random()-0.5)*44;
+    t.y = y;
+    t.blendMode = PIXI.BLEND_MODES.ADD;
+    popupL.addChild(t);
+    popups.push({ t, vy: -1.8, life: 1 });
+}
+
+// ══════════════════════════════════════════════════════
+// CHAIN LOGIC
+// ══════════════════════════════════════════════════════
+function inRadius(s, cx, cy, r) {
+    const dx = s.x - cx, dy = s.y - cy;
+    return Math.sqrt(dx*dx + dy*dy) <= r;
+}
+
+function findChained(sphere) {
+    const r = sphere.type === 'fire' ? C.CHAIN_R * 1.28
+            : sphere.type === 'ice'  ? C.CHAIN_R * 0.80
+            : C.CHAIN_R;
+    return spheres.filter(s => !s.exploded && s !== sphere && inRadius(s, sphere.x, sphere.y, r));
+}
+
+function doExplode(sphere, comboN) {
+    if (sphere.exploded) return [];
+    sphere.exploded = true;
+    sphere.sprite.visible = false;
+
+    const { x, y, type } = sphere;
+    burst(x, y, type, C.PARTS + Math.floor(comboN * 2.5));
+    addShockwave(x, y, type, 100 + comboN * 12);
+    shake.pow = Math.min(11, 2 + comboN * 0.45);
+
+    // Void: pull nearby spheres
+    if (type === 'void') {
+        spheres.forEach(s => {
+            if (s.exploded) return;
+            const dx = x - s.x, dy = y - s.y;
+            const d  = Math.sqrt(dx*dx + dy*dy);
+            if (d < 170 && d > 0) {
+                const f = (1 - d/170) * 4.5;
+                s.vx += dx/d * f;
+                s.vy += dy/d * f;
+            }
+        });
+    }
+
+    // Bolt: arc to nearest unexploded
+    if (type === 'bolt') {
+        const nearest = spheres
+            .filter(s => !s.exploded)
+            .sort((a, b) => {
+                const da = (a.x-x)**2 + (a.y-y)**2;
+                const db = (b.x-x)**2 + (b.y-y)**2;
+                return da - db;
+            })[0];
+        if (nearest) spawnLightning(x, y, nearest.x, nearest.y);
+    }
+
+    // Ice: freeze non-chained neighbors
+    if (type === 'ice') {
+        const chained = findChained(sphere);
+        spheres.forEach(s => {
+            if (s.exploded || chained.includes(s)) return;
+            if (inRadius(s, x, y, 155)) {
+                s.frozen = true;
+                s.ft = 100;
+                s.sprite.tint = 0x88CCFF;
+            }
+        });
+    }
+
+    return findChained(sphere);
+}
+
+// ══════════════════════════════════════════════════════
+// SHOT PROCESSING (async BFS)
+// ══════════════════════════════════════════════════════
+function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function processShot(cx, cy) {
+    if (!active || processing || shots <= 0) return;
+    shots--;
+    refreshShots();
+    document.getElementById('hint').style.opacity = '0';
+    processing = true;
+    combo = 0;
+
+    const triggered = spheres.filter(s => !s.exploded && inRadius(s, cx, cy, C.TRIG_R));
+    addShockwave(cx, cy, triggered[0]?.type ?? 'void', 70);
+
+    if (!triggered.length) {
+        // Miss fizzle
+        processing = false;
+        checkEnd();
+        return;
+    }
+
+    const visited = new Set(triggered.map(s => s.id));
+    let queue = [...triggered];
+
+    while (queue.length) {
+        const batch = [...queue];
+        queue = [];
+
+        for (const s of batch) {
+            if (s.exploded) continue;
+            combo++;
+            const pts = 10 * combo;
+            score += pts;
+            refreshScore();
+            scorePopup(s.x, s.y - 32, `+${pts}`, E[s.type].hex);
+
+            const next = doExplode(s, combo);
+            next.forEach(n => {
+                if (!visited.has(n.id)) {
+                    visited.add(n.id);
+                    queue.push(n);
+                }
+            });
+
+            await wait(C.DELAY);
+        }
+    }
+
+    maxCombo = Math.max(maxCombo, combo);
+
+    if (combo >= 5) {
+        const bonus = combo * 60;
+        score += bonus;
+        refreshScore();
+        scorePopup(cx, cy - 64, `CHAIN ×${combo}!  +${bonus}`, 0xFFFF00);
+        flashA = 0.28;
+    }
+
+    refreshCombo(combo);
+    await wait(420);
+    refreshCombo(0);
+    processing = false;
+    checkEnd();
+}
+
+// ══════════════════════════════════════════════════════
+// ROUND MANAGEMENT
+// ══════════════════════════════════════════════════════
+function startRound() {
+    fxL.removeChildren();
+    popupL.removeChildren();
+    sphereL.removeChildren();
+    spheres    = [];
+    particles  = [];
+    shockwaves = [];
+    popups     = [];
+    score = 0; combo = 0; maxCombo = 0;
+    shots = C.SHOTS;
+    active = true;
+    processing = false;
+    flashA = 0;
+
+    refreshScore();
+    refreshCombo(0);
+    refreshShots();
+    refreshBest();
+    document.getElementById('hint').style.opacity = '1';
+    document.getElementById('overlay').classList.remove('show');
+
+    for (let i = 0; i < C.N; i++) spawnSphere();
+}
+
+function checkEnd() {
+    const allGone = spheres.every(s => s.exploded);
+    if (allGone || shots <= 0) endRound(allGone);
+}
+
+async function endRound(perfect) {
+    active = false;
+    if (score > best) {
+        best = score;
+        localStorage.setItem('cb_best', best);
+    }
+    await wait(700);
+
+    const title   = document.getElementById('overlay-title');
+    const stats   = document.getElementById('overlay-stats');
+    const overlay = document.getElementById('overlay');
+
+    if (perfect) {
+        score += 1000;
+        refreshScore();
+        title.textContent   = '✦ PERFECT ✦';
+        title.style.color   = '#FFD700';
+        title.style.textShadow = '0 0 40px rgba(255,215,0,0.8)';
+    } else {
+        title.textContent   = 'РАУНД ЗАВЕРШЁН';
+        title.style.color   = '#fff';
+        title.style.textShadow = '0 0 40px rgba(255,255,255,0.6)';
+    }
+
+    const exploded = spheres.filter(s => s.exploded).length;
+    stats.innerHTML =
+        `очков: <b style="color:#fff">${score.toLocaleString('ru')}</b><br>` +
+        `макс. чейн: <b style="color:#FFD700">×${maxCombo}</b><br>` +
+        `взорвано: ${exploded} / ${spheres.length}`;
+
+    overlay.classList.add('show');
+    document.getElementById('overlay-box').onclick = startRound;
+    refreshBest();
+}
+
+// ══════════════════════════════════════════════════════
+// UI
+// ══════════════════════════════════════════════════════
+function refreshScore() {
+    const el = document.getElementById('score');
+    el.textContent = score.toLocaleString('ru');
+    el.style.transform = 'translateX(-50%) scale(1.2)';
+    setTimeout(() => el.style.transform = 'translateX(-50%) scale(1)', 120);
+}
+
+function refreshCombo(c) {
+    const el = document.getElementById('combo-label');
+    if (c < 2) { el.style.opacity = '0'; return; }
+    const labels = { 2:'DOUBLE', 3:'TRIPLE', 4:'QUAD', 5:'PENTA', 6:'HEXA', 7:'SEPTA' };
+    el.textContent = labels[c] ?? `×${c} CHAIN`;
+    const hue = Math.min(60, c * 14);
+    el.style.color       = `hsl(${hue},100%,70%)`;
+    el.style.textShadow  = `0 0 20px hsl(${hue},100%,70%)`;
+    el.style.opacity     = '1';
+}
+
+function refreshShots() {
+    const ct = document.getElementById('shot-pips');
+    ct.innerHTML = '';
+    for (let i = 0; i < C.SHOTS; i++) {
+        const d = document.createElement('div');
+        d.className = 'pip' + (i >= shots ? ' empty' : '');
+        ct.appendChild(d);
+    }
+}
+
+function refreshBest() {
+    document.getElementById('best-val').textContent = best.toLocaleString('ru');
+}
+
+// ══════════════════════════════════════════════════════
+// HOVER PREVIEW
+// ══════════════════════════════════════════════════════
+let mx = -1, my = -1;
+
+function drawPreview() {
+    previewG.clear();
+    if (!active || processing || mx < 0) return;
+    const hits = spheres.filter(s => !s.exploded && inRadius(s, mx, my, C.TRIG_R));
+    const col  = hits.length ? 0xFFFFFF : 0x666666;
+    const a    = hits.length ? 0.32 : 0.10;
+    previewG.lineStyle(1.5, col, a);
+    previewG.drawCircle(mx, my, C.TRIG_R);
+    hits.forEach(s => {
+        previewG.lineStyle(2, E[s.type].hex, 0.55);
+        previewG.drawCircle(s.x, s.y, C.R + 7);
+    });
+}
+
+function toGame(ex, ey) {
+    const r = app.view.getBoundingClientRect();
+    return {
+        x: (ex - r.left) * (app.screen.width  / r.width),
+        y: (ey - r.top)  * (app.screen.height / r.height),
+    };
+}
+
+app.view.addEventListener('mousemove', e => {
+    const p = toGame(e.clientX, e.clientY);
+    mx = p.x; my = p.y;
+    drawPreview();
+});
+app.view.addEventListener('mouseleave', () => { mx = -1; previewG.clear(); });
+
+// ══════════════════════════════════════════════════════
+// INPUT
+// ══════════════════════════════════════════════════════
+app.view.addEventListener('click', e => {
+    if (!active) return;
+    const p = toGame(e.clientX, e.clientY);
+    processShot(p.x, p.y);
+});
+
+app.view.addEventListener('touchend', e => {
+    e.preventDefault();
+    if (!active) return;
+    const t = e.changedTouches[0];
+    const p = toGame(t.clientX, t.clientY);
+    processShot(p.x, p.y);
+}, { passive: false });
+
+// ══════════════════════════════════════════════════════
+// GAME LOOP
+// ══════════════════════════════════════════════════════
+app.ticker.add(delta => {
+    const W = app.screen.width, H = app.screen.height, R = C.R;
+
+    // Screen shake
+    if (shake.pow > 0.1) {
+        app.stage.x = (Math.random()-0.5) * shake.pow;
+        app.stage.y = (Math.random()-0.5) * shake.pow;
+        shake.pow  *= 0.82;
+    } else {
+        app.stage.x = app.stage.y = 0;
+        shake.pow = 0;
+    }
+
+    // Flash
+    flashG.clear();
+    if (flashA > 0.01) {
+        flashG.beginFill(0xFFFFFF, flashA);
+        flashG.drawRect(-app.stage.x, -app.stage.y, W, H);
+        flashG.endFill();
+        flashA *= 0.76;
+    } else {
+        flashA = 0;
+    }
+
+    // Spheres
+    spheres.forEach(s => {
+        if (s.exploded) return;
+
+        if (s.frozen) {
+            s.ft -= delta;
+            s.vx *= 0.88; s.vy *= 0.88;
+            if (s.ft <= 0) { s.frozen = false; s.sprite.tint = 0xFFFFFF; }
+        }
+
+        s.vx += (Math.random()-0.5) * C.DRIFT * delta;
+        s.vy += (Math.random()-0.5) * C.DRIFT * delta;
+        const sp = Math.sqrt(s.vx*s.vx + s.vy*s.vy);
+        if (sp > C.MAX_SPD) { s.vx = s.vx/sp*C.MAX_SPD; s.vy = s.vy/sp*C.MAX_SPD; }
+
+        s.x += s.vx * delta;
+        s.y += s.vy * delta;
+
+        if (s.x < R)   { s.x = R;   s.vx =  Math.abs(s.vx); }
+        if (s.x > W-R) { s.x = W-R; s.vx = -Math.abs(s.vx); }
+        if (s.y < R)   { s.y = R;   s.vy =  Math.abs(s.vy); }
+        if (s.y > H-R) { s.y = H-R; s.vy = -Math.abs(s.vy); }
+
+        s.phase += 0.033 * delta;
+        const sc = 1 + Math.sin(s.phase) * 0.055;
+        s.sprite.scale.set(sc);
+        s.sprite.x = s.x;
+        s.sprite.y = s.y;
+    });
+
+    // Particles
+    for (let i = particles.length-1; i >= 0; i--) {
+        const p = particles[i];
+        p.vx *= 0.94; p.vy *= 0.94;
+        p.vy += p.grav * delta;
+        p.g.x   += p.vx * delta;
+        p.g.y   += p.vy * delta;
+        p.life  -= p.d  * delta;
+        p.g.alpha = Math.max(0, p.life);
+        p.g.scale.set(Math.max(0, p.life));
+        if (p.life <= 0) { fxL.removeChild(p.g); particles.splice(i, 1); }
+    }
+
+    // Shockwaves
+    for (let i = shockwaves.length-1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.r    += (sw.maxR - sw.r) * 0.14 * delta;
+        sw.life -= 0.036 * delta;
+        sw.g.clear();
+        if (sw.life > 0) {
+            const col = sw.type ? E[sw.type].hex : 0xFFFFFF;
+            sw.g.lineStyle(2.5 * sw.life, col, sw.life * 0.82);
+            sw.g.drawCircle(sw.x, sw.y, sw.r);
+        }
+        if (sw.life <= 0) { fxL.removeChild(sw.g); shockwaves.splice(i, 1); }
+    }
+
+    // Score popups
+    for (let i = popups.length-1; i >= 0; i--) {
+        const p = popups[i];
+        p.t.y  += p.vy * delta;
+        p.vy   *= 0.97;
+        p.life -= 0.022 * delta;
+        p.t.alpha = Math.max(0, p.life);
+        p.t.scale.set(0.7 + p.life * 0.3);
+        if (p.life <= 0) { popupL.removeChild(p.t); popups.splice(i, 1); }
+    }
+
+    // Keep preview updated during chain (clear it)
+    if (processing) previewG.clear();
+});
+
+// ══════════════════════════════════════════════════════
+// RESIZE
+// ══════════════════════════════════════════════════════
+window.addEventListener('resize', () => {
+    app.renderer.resize(window.innerWidth, window.innerHeight);
+    makeStarfield();
+});
+
+// ══════════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════════
+makeStarfield();
+refreshBest();
+startRound();
+
+})();
+</script>
+</body>
+</html>
