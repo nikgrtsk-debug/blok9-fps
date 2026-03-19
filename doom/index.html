@@ -78,29 +78,29 @@ const EYE=.41;
 
 // ═══ SECTOR: urban zones ═══
 function sec(x,y){
-    // Park interior (grass)
+    // Park interior (grass, open sky)
     if(y>=14&&y<=19&&x>=2&&x<=11&&MAP[y][x]===0)
-        return{l:1.0,t:[.75,1.1,.75],cH:5,ft:8,ct:7};
+        return{l:1.0,t:[.75,1.1,.75],cH:2.8,ft:8,ct:7};
     // Parking lot
     if(y>=14&&y<=20&&x>=23&&x<=29&&MAP[y][x]===0)
-        return{l:.85,t:[.9,.9,.95],cH:5,ft:7,ct:7};
+        return{l:.85,t:[.9,.9,.95],cH:2.8,ft:7,ct:7};
     // Building A interior (rows 3-9, cols 2-9)
     if(y>=3&&y<=9&&x>=2&&x<=9&&MAP[y][x]===0)
-        return{l:.5,t:[1,.95,.85],cH:1.3,ft:7,ct:7};
+        return{l:.45,t:[1,.95,.85],cH:1.2,ft:7,ct:1};
     // Building B interior (rows 3-9, cols 14-28)
     if(y>=3&&y<=9&&x>=14&&x<=28&&MAP[y][x]===0)
-        return{l:.5,t:[1,.95,.85],cH:1.3,ft:7,ct:7};
+        return{l:.45,t:[1,.95,.85],cH:1.2,ft:7,ct:1};
     // Building C (rows 21-26, cols 13-20)
     if(y>=21&&y<=26&&x>=13&&x<=20&&MAP[y][x]===0)
-        return{l:.45,t:[1,.9,.8],cH:1.3,ft:7,ct:7};
+        return{l:.4,t:[1,.9,.8],cH:1.2,ft:7,ct:1};
     // Building D (rows 23-27, cols 2-8)
     if(y>=23&&y<=27&&x>=2&&x<=8&&MAP[y][x]===0)
-        return{l:.45,t:[1,.9,.8],cH:1.3,ft:7,ct:7};
+        return{l:.4,t:[1,.9,.8],cH:1.2,ft:7,ct:1};
     // Courtyard (open, slightly green)
     if(y>=21&&y<=27&&x>=9&&x<=12&&MAP[y][x]===0)
-        return{l:.95,t:[.85,1.0,.85],cH:5,ft:8,ct:7};
-    // Streets and sidewalks (default)
-    return{l:.9,t:[.88,.88,.92],cH:5,ft:7,ct:7};
+        return{l:.95,t:[.85,1.0,.85],cH:2.8,ft:8,ct:7};
+    // Streets and sidewalks (default) — buildings ~2.5 units tall
+    return{l:.9,t:[.88,.88,.92],cH:2.8,ft:7,ct:7};
 }
 
 // ═══ TEXTURES — procedural fallback + PNG loader ═══
@@ -949,6 +949,10 @@ for(let i=PROJ.length-1;i>=0;i--){
 }
 // hit markers
 for(let i=HITS.length-1;i>=0;i--){HITS[i].t-=dt;if(HITS[i].t<=0)HITS.splice(i,1)}
+// Cap arrays to prevent memory leak
+if(HITS.length>50)HITS.splice(0,HITS.length-50);
+if(EPROJ.length>30)EPROJ.splice(0,EPROJ.length-30);
+if(PROJ.length>20)PROJ.splice(0,PROJ.length-20);
 // enemy hit flash
 for(const e of E){if(e.hitT>0)e.hitT=Math.max(0,e.hitT-dt);if(e.shootAnim>0)e.shootAnim=Math.max(0,e.shootAnim-dt)}
 // no lift on urban map
@@ -993,6 +997,7 @@ for(let i=EPROJ.length-1;i>=0;i--){
 
 // ── MAIN AI LOOP ──
 DIRECTOR.tick(dt);
+let pathsThisFrame=0; // limit A* calls per frame
 
 for(const e of E){
     const et=ETYPES[e.type];
@@ -1221,9 +1226,10 @@ for(const e of E){
 
     }else if(e.state==='chase'){
         // ── CHASE (pathfinding to player or last known position) ──
-        if(e.pathT<=0){
+        if(e.pathT<=0&&pathsThisFrame<3){
+            pathsThisFrame++;
             const gx=canSee?P.x:e.lastPx, gy=canSee?P.y:e.lastPy;
-            e.pathTarget=findPath(e.x|0,e.y|0,gx|0,gy|0,150);
+            e.pathTarget=findPath(e.x|0,e.y|0,gx|0,gy|0,100);
             e.pathT=20;
         }
         const tgt=canSee?{x:P.x,y:P.y}:(e.pathTarget||{x:e.lastPx,y:e.lastPy});
