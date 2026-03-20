@@ -1,10 +1,10 @@
 <!DOCTYPE html><html><head><meta charset="UTF-8"><title>БЛОК-9</title>
 <style>
 *{margin:0;padding:0}body{background:#000;overflow:hidden}
-canvas{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);image-rendering:pixelated}
+#c{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);image-rendering:pixelated}
 #hud{position:fixed;bottom:0;left:0;right:0;height:40px;background:#111;border-top:2px solid #333;
 font:bold 15px monospace;color:#ccc;display:flex;align-items:center;justify-content:space-around;pointer-events:none;z-index:10}
-#mm{position:fixed;bottom:48px;right:8px;opacity:.7;z-index:10}
+#mm{position:fixed;bottom:48px;right:8px;opacity:.65;z-index:11}
 #dmg{position:fixed;inset:0;pointer-events:none;z-index:9}
 #overlay{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;
 justify-content:center;cursor:pointer;z-index:100;font-family:monospace;color:#c00}
@@ -19,7 +19,7 @@ justify-content:center;cursor:pointer;z-index:100;font-family:monospace;color:#c
 <script>
 'use strict';
 // ═══ CONFIG ═══
-const W=640,H=360,TX=64,FOV=Math.PI/3,HALF=H>>1,FAR=28;
+const W=640,H=360,TX=64,FOV=Math.PI/3,FAR=28;let HALF=H>>1;
 const cv=document.getElementById('c');cv.width=W;cv.height=H;
 const cx=cv.getContext('2d');cx.imageSmoothingEnabled=false;
 const IMG=cx.createImageData(W,H),D=IMG.data,D32=new Uint32Array(D.buffer);
@@ -46,12 +46,12 @@ const MW=32,MH=32,MAP=[
 [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
 [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
 [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-[1,0,5,5,5,5,5,5,5,5,5,5,0,0,0,0,0,0,0,0,0,0,0,3,3,3,3,3,3,3,0,1],
-[1,0,5,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
-[1,0,5,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
-[1,0,5,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
-[1,0,5,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
-[1,0,5,5,5,0,5,5,5,5,5,5,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,10,5,5,5,5,5,5,5,5,11,0,0,0,0,0,0,0,0,0,0,0,3,3,3,3,3,3,3,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,12,7,7,0,7,7,7,7,7,13,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
 [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,0,3,3,3,0,1],
 [1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,2,1,1,2,1,1,0,0,0,0,0,0,0,0,0,0,1],
 [1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
@@ -65,10 +65,8 @@ const MW=32,MH=32,MAP=[
 [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
 [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]];
 
-// ═══ FLOOR HEIGHTS (flat urban — sidewalk curbs) ═══
+// ═══ FLOOR HEIGHTS (flat urban) ═══
 const FH=new Float32Array(MW*MH);
-// slight curb: sidewalks along buildings at row 10, 13
-for(let x=1;x<MW-1;x++){if(!MAP[10][x])FH[10*MW+x]=.04;if(!MAP[13][x])FH[13*MW+x]=.04}
 // park slightly lower
 for(let y=15;y<=18;y++)for(let x=3;x<=10;x++)if(!MAP[y][x])FH[y*MW+x]=-.03;
 
@@ -80,27 +78,20 @@ const EYE=.41;
 function sec(x,y){
     // Park interior (grass, open sky)
     if(y>=14&&y<=19&&x>=2&&x<=11&&MAP[y][x]===0)
-        return{l:1.0,t:[.75,1.1,.75],cH:2.8,ft:8,ct:7};
-    // Parking lot
+        return{l:1.0,t:[.75,1.1,.75],cH:2.8,ft:8,ct:7,sky:1};
     if(y>=14&&y<=20&&x>=23&&x<=29&&MAP[y][x]===0)
-        return{l:.85,t:[.9,.9,.95],cH:2.8,ft:7,ct:7};
-    // Building A interior (rows 3-9, cols 2-9)
+        return{l:.85,t:[.9,.9,.95],cH:2.8,ft:7,ct:7,sky:1};
     if(y>=3&&y<=9&&x>=2&&x<=9&&MAP[y][x]===0)
-        return{l:.45,t:[1,.95,.85],cH:1.2,ft:7,ct:1};
-    // Building B interior (rows 3-9, cols 14-28)
+        return{l:.45,t:[1,.95,.85],cH:1.2,ft:7,ct:1,sky:0};
     if(y>=3&&y<=9&&x>=14&&x<=28&&MAP[y][x]===0)
-        return{l:.45,t:[1,.95,.85],cH:1.2,ft:7,ct:1};
-    // Building C (rows 21-26, cols 13-20)
+        return{l:.45,t:[1,.95,.85],cH:1.2,ft:7,ct:1,sky:0};
     if(y>=21&&y<=26&&x>=13&&x<=20&&MAP[y][x]===0)
-        return{l:.4,t:[1,.9,.8],cH:1.2,ft:7,ct:1};
-    // Building D (rows 23-27, cols 2-8)
+        return{l:.4,t:[1,.9,.8],cH:1.2,ft:7,ct:1,sky:0};
     if(y>=23&&y<=27&&x>=2&&x<=8&&MAP[y][x]===0)
-        return{l:.4,t:[1,.9,.8],cH:1.2,ft:7,ct:1};
-    // Courtyard (open, slightly green)
+        return{l:.4,t:[1,.9,.8],cH:1.2,ft:7,ct:1,sky:0};
     if(y>=21&&y<=27&&x>=9&&x<=12&&MAP[y][x]===0)
-        return{l:.95,t:[.85,1.0,.85],cH:2.8,ft:8,ct:7};
-    // Streets and sidewalks (default) — buildings ~2.5 units tall
-    return{l:.9,t:[.88,.88,.92],cH:2.8,ft:7,ct:7};
+        return{l:.95,t:[.85,1.0,.85],cH:2.8,ft:8,ct:7,sky:1};
+    return{l:.9,t:[.88,.88,.92],cH:2.8,ft:7,ct:7,sky:1};
 }
 
 // ═══ TEXTURES — procedural fallback + PNG loader ═══
@@ -113,7 +104,7 @@ mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*15,s=y%
 mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const win=y>16&&y<48&&x>8&&x<56,i=(y*TX+x)*4;if(win){d[i]=20;d[i+1]=30;d[i+2]=50}else{d[i]=140;d[i+1]=145;d[i+2]=140}d[i+3]=255}}),
 mkT(d=>{const r=lcg(77);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const s2=y%16===0||x%16===0,n=r()*.12;let v=112+n*32;if(s2)v-=38;const i=(y*TX+x)*4;d[i]=v-10;d[i+1]=v;d[i+2]=v+18;d[i+3]=255}}),
 mkT(d=>{const r=lcg(666);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=r(),rv=88+n*68,i=(y*TX+x)*4;d[i]=rv;d[i+1]=4+n*14;d[i+2]=4+n*10;d[i+3]=255}}),
-mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const bar=x%8===0||y===0||y===63,i=(y*TX+x)*4;d[i]=bar?80:30;d[i+1]=bar?85:35;d[i+2]=bar?90:30;d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const bar=x%8===0||x%8===1||y<=1||y>=62,i=(y*TX+x)*4;if(bar){d[i]=80;d[i+1]=85;d[i+2]=90}else{d[i]=255;d[i+1]=0;d[i+2]=255}d[i+3]=255}}),
 mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*20,i=(y*TX+x)*4;d[i]=90+n;d[i+1]=60+n;d[i+2]=30+n;d[i+3]=255}}),
 mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*12,i=(y*TX+x)*4;d[i]=55+n;d[i+1]=55+n;d[i+2]=58+n;d[i+3]=255}}),
 mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*20,i=(y*TX+x)*4;d[i]=30+n;d[i+1]=60+n;d[i+2]=25+n;d[i+3]=255}})];
@@ -128,6 +119,17 @@ async function loadTextures(){
 }
 
 // ═══ DECORATIONS (sprite props) ═══
+// ═══ FENCE SEGMENTS — wall-aligned billboards built from MAP ═══
+// Each segment: {x0,y0,x1,y1,cx,cy} — line from (x0,y0) to (x1,y1), center (cx,cy)
+// Park fence: 5 line segments (hardcoded, no per-cell mess)
+const FENCE_SEGS=[
+    {x0:2,y0:14,x1:12,y1:14},  // north
+    {x0:2,y0:20,x1:5,y1:20},   // south (left of gate)
+    {x0:6,y0:20,x1:12,y1:20},  // south (right of gate)
+    {x0:2,y0:14,x1:2,y1:20},   // west
+    {x0:12,y0:14,x1:12,y1:20}, // east
+];
+
 let DECOR_SPRITES={};
 const DECORS=[
     {x:4.5,y:16.5,type:'tree'},{x:8.5,y:15.5,type:'tree'},{x:5.5,y:18.5,type:'tree'},{x:9.5,y:18.5,type:'tree'},
@@ -491,6 +493,7 @@ const ETYPES=[
      },
     {name:'Cacodemon',hp:200,spd:.013,dmg:6,atkCd:80,sight:16,ai:'caco',prefDist:6,
      shootCd:90,projSpd:.09,projDmg:25,projCol:[30,255,60],projSz:.2,splash:2.5,
+     flies:true,flyBase:.8,flyRange:1.5, // flies: hovers at flyBase..flyBase+flyRange above floor
      },
     {name:'Pinky',hp:250,spd:.032,dmg:22,atkCd:30,sight:10,ai:'pinky',prefDist:1,
      shootCd:0,projSpd:0,projDmg:0,projCol:null,projSz:0,splash:0,
@@ -569,7 +572,25 @@ const GUNS=[
   g.fillStyle='#08d';g.fillRect(54,6,12,6);
   g.fillStyle='#2a2a2a';g.fillRect(34,80,52,50);g.fillStyle='#3a3a3a';g.fillRect(36,82,18,46);
   g.fillStyle='#555';g.fillRect(56,94,8,10);
-  g.fillStyle='#2a3a4a';g.fillRect(30,124,60,26);g.fillStyle='#3a4a5a';g.fillRect(32,126,20,22)}}
+  g.fillStyle='#2a3a4a';g.fillRect(30,124,60,26);g.fillStyle='#3a4a5a';g.fillRect(32,126,20,22)}},
+{name:'LASER', cd:1, ammoUse:0, flash:'#4af',flashR:12,
+ draw(g){
+  // Sci-fi laser rifle with glowing barrel
+  g.fillStyle='#1a1a2a';g.fillRect(38,5,44,65);g.fillStyle='#2a2a3a';g.fillRect(40,7,18,61);
+  // Barrel — glowing blue core
+  g.fillStyle='#06a';g.fillRect(54,0,12,50);g.fillStyle='#0af';g.fillRect(56,0,8,50);
+  g.fillStyle='#4df';g.fillRect(58,0,4,50);
+  // Emitter tip
+  g.fillStyle='#fff';g.fillRect(56,0,8,4);g.fillStyle='#8ef';g.fillRect(55,4,10,3);
+  // Body
+  g.fillStyle='#1a1a2a';g.fillRect(32,70,56,50);g.fillStyle='#2a2a3a';g.fillRect(34,72,20,46);
+  // Trigger
+  g.fillStyle='#555';g.fillRect(56,86,6,10);
+  // Stock
+  g.fillStyle='#1a1a2a';g.fillRect(28,116,64,34);g.fillStyle='#2a2a3a';g.fillRect(30,118,18,30);
+  // Energy cell glow
+  g.fillStyle='#04a';g.fillRect(68,76,14,20);g.fillStyle='#08f';g.fillRect(70,78,10,16);
+  g.fillStyle='#4cf';g.fillRect(72,80,6,12)}}
 ];
 let curGun=1;
 const gunCanvases=GUNS.map(w=>{const c=document.createElement('canvas');c.width=120;c.height=150;w.draw(c.getContext('2d'));return c});
@@ -581,7 +602,10 @@ const PROJ=[];  // {x,y,dx,dy,life,dmg}
 const HITS=[];  // {x,y,z,t} — world position + timer
 
 // ═══ STATE ═══
-const P={x:16.5,y:11.5,a:0,z:0,hp:100,ammo:50,kills:0,bob:0,sT:0,dT:0,walk:false,vx:0,vy:0};
+const P={x:16.5,y:11.5,a:0,pitch:0,z:0,vz:0,grounded:true,hp:100,
+    ammo:[80,24,120,999], // [pistol, shotgun, plasma, laser(infinite)]
+    laserOn:false,laserDist:0,laserHit:false,
+    kills:0,bob:0,sT:0,dT:0,walk:false,vx:0,vy:0};
 // [x, y, type]  0=imp 1=zombie 2=cacodemon 3=pinky
 const E_SPAWNS=[
     [6.5,11.5,1],[26.5,11.5,0],               // street ambush
@@ -602,6 +626,7 @@ const E=E_SPAWNS.filter(([x,y])=>{
 }).map(([x,y,t])=>{const et=ETYPES[t];return{
     x,y,type:t,hp:et.hp,maxHp:et.hp,alive:true,atkT:0,alertT:0,deathT:0,hitT:0,shootAnim:0,
     facing:Math.random()*Math.PI*2,
+    flyZ:0,flyTarget:0,flyChangeCd:0, // flying enemies: current Z offset, target, cooldown
     // ═══ ADVANCED AI STATE ═══
     state:'idle',          // current behavior state
     prevState:'idle',      // for state transition logic
@@ -654,13 +679,13 @@ const E=E_SPAWNS.filter(([x,y])=>{
 }});
 
 // ═══ INPUT ═══
-const K={};let mdx=0,locked=false,showMap=true,firing=false;
-onkeydown=e=>{K[e.code]=true;if(e.code==='Space'){e.preventDefault();if(curGun===2)firing=true;else shoot()}if(e.code==='KeyM')showMap=!showMap;
-if(e.code==='Digit1')curGun=0;if(e.code==='Digit2')curGun=1;if(e.code==='Digit3')curGun=2};
-document.addEventListener('wheel',e=>{curGun=(curGun+(e.deltaY>0?1:-1)+3)%3});
-onkeyup=e=>{K[e.code]=false;if(e.code==='Space')firing=false};
-document.addEventListener('mousemove',e=>{if(locked)mdx+=e.movementX});
-document.addEventListener('mousedown',e=>{if(e.button===0&&locked){if(curGun===2)firing=true;else shoot()}});
+const K={};let mdx=0,mdy=0,locked=false,showMap=true,firing=false;
+onkeydown=e=>{K[e.code]=true;if(e.code==='Space'){e.preventDefault();if(P.grounded){P.vz=.09;P.grounded=false}}if(e.code==='KeyM')showMap=!showMap;
+if(e.code==='Digit1')curGun=0;if(e.code==='Digit2')curGun=1;if(e.code==='Digit3')curGun=2;if(e.code==='Digit4')curGun=3};
+document.addEventListener('wheel',e=>{curGun=(curGun+(e.deltaY>0?1:-1)+4)%4});
+onkeyup=e=>{K[e.code]=false};
+document.addEventListener('mousemove',e=>{if(locked){mdx+=e.movementX;mdy+=e.movementY}});
+document.addEventListener('mousedown',e=>{if(e.button===0&&locked){if(curGun>=2)firing=true;else shoot()}});
 document.addEventListener('mouseup',e=>{if(e.button===0)firing=false});
 document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===cv);
 document.getElementById('overlay').onclick=()=>{document.getElementById('overlay').style.display='none';cv.requestPointerLock()};
@@ -669,7 +694,10 @@ cv.onclick=()=>{if(!locked)cv.requestPointerLock()};
 // ═══ HELPERS ═══
 function solid(mx,my){return mx<0||mx>=MW||my<0||my>=MH||MAP[my][mx]>0}
 function canMove(nx,ny){const r=.25;if(solid((nx+r)|0,(ny+r)|0)||solid((nx-r)|0,(ny+r)|0)||solid((nx+r)|0,(ny-r)|0)||solid((nx-r)|0,(ny-r)|0)||solid(nx|0,ny|0))return false;return cellFloor(nx|0,ny|0)-cellFloor(P.x|0,P.y|0)<=.35}
-function hasLOS(x0,y0,x1,y1){const dx=x1-x0,dy=y1-y0,n=Math.ceil(Math.sqrt(dx*dx+dy*dy)/.1);for(let i=1;i<n;i++){const t=i/n;if(solid((x0+dx*t)|0,(y0+dy*t)|0))return false}return true}
+// 5=S fence,7=N fence,8=E fence,9=W fence,10=SE corner,11=SW corner,12=NE corner,13=NW corner
+function isFence(v){return v>=5&&v<=13&&v!==6}
+function wallBlock(mx,my){return mx<0||mx>=MW||my<0||my>=MH||(MAP[my][mx]>0&&!isFence(MAP[my][mx]))} // fences don't block LOS
+function hasLOS(x0,y0,x1,y1){const dx=x1-x0,dy=y1-y0,n=Math.ceil(Math.sqrt(dx*dx+dy*dy)/.1);for(let i=1;i<n;i++){const t=i/n;if(wallBlock((x0+dx*t)|0,(y0+dy*t)|0))return false}return true}
 function hitEnemy(e,dmg){
     e.hp-=dmg;e.hitT=8;
     HITS.push({x:e.x,y:e.y,z:cellFloor(e.x|0,e.y|0)+.5,t:12});
@@ -717,20 +745,31 @@ function hitEnemy(e,dmg){
     }
 }
 function hitscan(spread,dmg,maxDist){
-    // single ray — find closest enemy in cone
     let cl=null,md=1/0;
+    const ez=P.z+EYE;
+    // Vertical aim: pitch maps to world-space angle
+    // pitch>0 = looking down, pitch<0 = looking up (screen coords)
+    const pitchAngle=P.pitch/(H*.55); // normalize to ~±1
     for(const e of E){if(!e.alive)continue;
         const dx=e.x-P.x,dy=e.y-P.y,d=Math.sqrt(dx*dx+dy*dy);
         if(d>maxDist)continue;
         let a=Math.atan2(dy,dx)-P.a+spread;
         while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;
-        if(Math.abs(a)<(d<3?.28:.13)&&d<md&&hasLOS(P.x,P.y,e.x,e.y)){md=d;cl=e}}
+        const hCone=d<3?.28:.13;
+        if(Math.abs(a)>hCone)continue;
+        // Vertical check: where does our aim hit at this distance?
+        const eF=cellFloor(e.x|0,e.y|0)+e.flyZ;
+        const eBot=eF, eTop=eF+1; // enemy is ~1 unit tall
+        const aimZ=ez+pitchAngle*d; // aim Z at enemy distance
+        const vMargin=.4+d*.06; // some forgiveness, less at close range
+        if(aimZ<eBot-vMargin||aimZ>eTop+vMargin)continue;
+        if(d<md&&hasLOS(P.x,P.y,e.x,e.y)){md=d;cl=e}}
     return cl?{e:cl,d:md}:null;
 }
 function shoot(){
     const w=GUNS[curGun];
-    if(P.ammo<w.ammoUse||P.sT>0)return;
-    P.ammo-=w.ammoUse;P.sT=w.cd;
+    if(P.ammo[curGun]<w.ammoUse||P.sT>0)return;
+    P.ammo[curGun]-=w.ammoUse;P.sT=w.cd;
 
     if(curGun===0){
         // PISTOL — precise hitscan, 35 dmg, long range
@@ -746,16 +785,56 @@ function shoot(){
                 hitEnemy(h.e,Math.round(18*falloff));
             }
         }
-    }else{
+    }else if(curGun===2){
         // PLASMA — single bolt, fast auto-fire when held
         const sp=(Math.random()-.5)*.06;
         const ang=P.a+sp;
+        const pitchAng=P.pitch/(H*.55);
         PROJ.push({
             x:P.x+Math.cos(ang)*.5,y:P.y+Math.sin(ang)*.5,
             z:P.z+EYE-.1,
             dx:Math.cos(ang)*.2,dy:Math.sin(ang)*.2,
+            dz:pitchAng*.2,
             life:50,dmg:28
         });
+    }else{
+        // LASER — trace virtual projectile step by step
+        const rdx2=Math.cos(P.a),rdy2=Math.sin(P.a);
+        const pitchSlope=P.pitch/(H*.55);
+        const eyeZ3=P.z+EYE;
+        const stepSize=.15; // trace resolution
+        let lx=P.x,ly=P.y,lz=eyeZ3;
+        let hitDist=FAR,hitType=0; // 0=none 1=wall 2=floor 3=ceil 4=enemy
+        let hitEnemy2=null;
+        for(let s=0;s<200;s++){
+            lx+=rdx2*stepSize;ly+=rdy2*stepSize;lz+=pitchSlope*stepSize;
+            const d=s*stepSize+stepSize;
+            if(d>FAR)break;
+            const mx2=lx|0,my2=ly|0;
+            // Out of bounds
+            if(mx2<0||mx2>=MW||my2<0||my2>=MH)break;
+            // Wall collision
+            if(MAP[my2][mx2]>0&&!isFence(MAP[my2][mx2])){hitDist=d;hitType=1;break}
+            // Floor collision
+            const fl=cellFloor(mx2,my2);
+            if(lz<fl){hitDist=d;hitType=2;break}
+            // Ceiling collision (only indoors)
+            const sc=sec(mx2,my2);
+            if(lz>sc.cH&&!sc.sky){hitDist=d;hitType=3;break}
+            // Sky — beam escapes
+            if(lz>sc.cH&&sc.sky)continue;
+            // Enemy collision
+            for(const e of E){if(!e.alive)continue;
+                const ex=e.x-lx,ey=e.y-ly;
+                const efl=cellFloor(e.x|0,e.y|0)+e.flyZ;
+                if(ex*ex+ey*ey<.35&&lz>efl&&lz<efl+1.2){
+                    hitDist=d;hitType=4;hitEnemy2=e;break}}
+            if(hitType)break;
+        }
+        if(hitEnemy2)hitEnemy(hitEnemy2,3);
+        P.laserOn=true;
+        P.laserDist=hitDist;
+        P.laserHit=hitType>0;
     }
 }
 
@@ -879,7 +958,7 @@ function findCoverDir(e){
 function enemyShoot(e,et){
     const dx=e.x-P.x,dy=e.y-P.y,d=Math.sqrt(dx*dx+dy*dy);
     const ang=Math.atan2(-dy,-dx)+(Math.random()-.5)*.12;
-    const pz=cellFloor(e.x|0,e.y|0)+.45;
+    const pz=cellFloor(e.x|0,e.y|0)+.45+e.flyZ;
     EPROJ.push({x:e.x,y:e.y,z:pz,dx:Math.cos(ang)*et.projSpd,dy:Math.sin(ang)*et.projSpd,
         life:et.ai==='caco'?70:45,dmg:et.projDmg,col:et.projCol,sz:et.projSz,splash:et.splash||0});
     e.atkT=et.shootCd;e.shootAnim=25;
@@ -902,23 +981,47 @@ function zombieHitscan(e,et,d,dx,dy){
 
 // ═══ UPDATE ═══
 function update(dt){
-P.a+=mdx*.0022;mdx=0;const sn=Math.sin(P.a),cs=Math.cos(P.a),spd=(K.ShiftLeft||K.ShiftRight?.095:.05)*dt;let mv=false;
-if(K.KeyW||K.ArrowUp){if(canMove(P.x+cs*spd,P.y))P.x+=cs*spd;if(canMove(P.x,P.y+sn*spd))P.y+=sn*spd;mv=true}
-if(K.KeyS||K.ArrowDown){if(canMove(P.x-cs*spd,P.y))P.x-=cs*spd;if(canMove(P.x,P.y-sn*spd))P.y-=sn*spd;mv=true}
-if(K.KeyA){if(canMove(P.x+sn*spd,P.y))P.x+=sn*spd;if(canMove(P.x,P.y-cs*spd))P.y-=cs*spd;mv=true}
-if(K.KeyD){if(canMove(P.x-sn*spd,P.y))P.x-=sn*spd;if(canMove(P.x,P.y+cs*spd))P.y+=cs*spd;mv=true}
+P.a+=mdx*.0022;P.pitch=Math.max(-500,Math.min(500,P.pitch-mdy*1.0));mdx=0;mdy=0;const sn=Math.sin(P.a),cs=Math.cos(P.a);let mv=false;
+// Build wish direction (normalized)
+let wx=0,wy=0;
+if(K.KeyW||K.ArrowUp){wx+=cs;wy+=sn}
+if(K.KeyS||K.ArrowDown){wx-=cs;wy-=sn}
+if(K.KeyA){wx+=sn;wy-=cs}
+if(K.KeyD){wx-=sn;wy+=cs}
+const wl=Math.sqrt(wx*wx+wy*wy);
+if(wl>.001){wx/=wl;wy/=wl}
+// Acceleration-based movement with inertia
+const maxSpd=K.ShiftLeft||K.ShiftRight?.095:.05;
+const accel=P.grounded?.012:.003; // ground accel vs air control
+if(wl>.001){
+    // Accelerate toward wish direction (source-engine style)
+    P.vx+=wx*accel*dt;P.vy+=wy*accel*dt;
+    mv=true;
+}
+// Friction (ground only, air preserves momentum)
+if(P.grounded){
+    const fric=.88; // per-frame friction
+    P.vx*=Math.pow(fric,dt);P.vy*=Math.pow(fric,dt);
+}else{
+    P.vx*=Math.pow(.98,dt);P.vy*=Math.pow(.98,dt); // very light air drag
+}
+// Clamp to max speed
+const curSpd=Math.sqrt(P.vx*P.vx+P.vy*P.vy);
+if(curSpd>maxSpd){P.vx*=maxSpd/curSpd;P.vy*=maxSpd/curSpd}
+// Apply velocity with collision
+if(Math.abs(P.vx)>.0001||Math.abs(P.vy)>.0001){
+    const sx2=P.vx*dt,sy2=P.vy*dt;
+    if(canMove(P.x+sx2,P.y+sy2)){P.x+=sx2;P.y+=sy2}
+    else if(canMove(P.x+sx2,P.y)){P.x+=sx2;P.vy*=.5}
+    else if(canMove(P.x,P.y+sy2)){P.y+=sy2;P.vx*=.5}
+    else{P.vx*=-.3;P.vy*=-.3} // bounce off wall slightly
+}
 if(K.ArrowLeft)P.a-=.04*dt;if(K.ArrowRight)P.a+=.04*dt;
 P.walk=mv;if(mv)P.bob+=.12*dt;
-// Player velocity (knockback, explosions)
-if(P.vx||P.vy){
-    const vm=Math.sqrt(P.vx*P.vx+P.vy*P.vy);
-    if(vm>.001){const s2=Math.min(vm,vm*dt*.7),sx2=P.vx/vm*s2,sy2=P.vy/vm*s2;
-    if(canMove(P.x+sx2,P.y+sy2)){P.x+=sx2;P.y+=sy2}else if(canMove(P.x+sx2,P.y))P.x+=sx2;else if(canMove(P.x,P.y+sy2))P.y+=sy2;
-    P.vx*=Math.max(0,1-.15*dt);P.vy*=Math.max(0,1-.15*dt)}else{P.vx=0;P.vy=0}
-}
 if(P.sT>0)P.sT=Math.max(0,P.sT-dt);if(P.dT>0)P.dT=Math.max(0,P.dT-dt);
-// auto-fire only for plasma (curGun===2)
-if(firing&&P.sT<=0&&curGun===2)shoot();
+// auto-fire for plasma and laser
+if(firing&&P.sT<=0&&curGun>=2)shoot();
+if(!firing||curGun!==3)P.laserOn=false;
 // projectiles
 function explodeProj(p){
     // explosion: big hit marker + splash damage
@@ -931,7 +1034,7 @@ function explodeProj(p){
 for(let i=PROJ.length-1;i>=0;i--){
     const p=PROJ[i];
     const prevFloor=cellFloor(p.x|0,p.y|0);
-    p.x+=p.dx*dt;p.y+=p.dy*dt;p.life-=dt;
+    p.x+=p.dx*dt;p.y+=p.dy*dt;if(p.dz)p.z+=p.dz*dt;p.life-=dt;
     const curFloor=cellFloor(p.x|0,p.y|0);
     // wall collision
     if(solid(p.x|0,p.y|0)){explodeProj(p);PROJ.splice(i,1);continue}
@@ -956,8 +1059,27 @@ if(PROJ.length>20)PROJ.splice(0,PROJ.length-20);
 // enemy hit flash
 for(const e of E){if(e.hitT>0)e.hitT=Math.max(0,e.hitT-dt);if(e.shootAnim>0)e.shootAnim=Math.max(0,e.shootAnim-dt)}
 // no lift on urban map
-// player z follows floor
-const tz=cellFloor(P.x|0,P.y|0);P.z+=(tz-P.z)*Math.min(1,.28*dt);
+// player z: jump physics + floor following
+const tz=cellFloor(P.x|0,P.y|0);
+if(!P.grounded){
+    // In air: apply gravity, air control reduced
+    P.vz-=.006*dt; // gravity
+    P.z+=P.vz*dt;
+    // Land check
+    if(P.z<=tz){
+        P.z=tz;P.grounded=true;
+        // Bunny hop: if space held at landing, immediately jump again (slightly weaker)
+        if(K.Space){P.vz=.085;P.grounded=false}
+        else P.vz=0;
+    }
+    // Ceiling bonk
+    const ceilH=sec(P.x|0,P.y|0).cH;
+    if(P.z+1>ceilH){P.z=ceilH-1;P.vz=Math.min(0,P.vz)}
+}else{
+    // On ground: snap to floor
+    P.z+=(tz-P.z)*Math.min(1,.28*dt);
+    if(Math.abs(P.z-tz)<.01)P.z=tz;
+}
 // enemy projectiles update
 function eprojExplode(p){
     // splash explosion
@@ -1020,6 +1142,29 @@ for(const e of E){
             // Update facing toward movement
             if(vmag>.01)e.facing=Math.atan2(e.vy,e.vx);
         }else{e.vx=0;e.vy=0}
+    }
+
+    // ── Flying movement ──
+    if(et.flies){
+        e.flyChangeCd-=dt;
+        if(e.flyChangeCd<=0){
+            // Pick new target height: considers player height, ceiling, randomness
+            const floor=cellFloor(e.x|0,e.y|0);
+            const ceil=sec(e.x|0,e.y|0).cH;
+            const maxH=Math.min(ceil-floor-.3, et.flyBase+et.flyRange);
+            const minH=et.flyBase*.5;
+            // Bias toward player eye height for combat, with randomness
+            const playerRelH=(P.z+EYE)-floor;
+            const biasH=Math.max(minH,Math.min(maxH,playerRelH+(Math.random()-.5)*.6));
+            const fd=Math.sqrt((e.x-P.x)**2+(e.y-P.y)**2);
+            const sees=fd<et.sight&&hasLOS(e.x,e.y,P.x,P.y);
+            e.flyTarget=sees?biasH:(minH+Math.random()*(maxH-minH));
+            e.flyChangeCd=20+Math.random()*30; // change frequently
+        }
+        // Smooth lerp to target
+        e.flyZ+=(e.flyTarget-e.flyZ)*Math.min(1,.08*dt);
+        // Gentle bob on top
+        e.flyZ+=Math.sin(Date.now()*.002+e.x*10)*.003;
     }
 
     // ── Timers ──
@@ -1451,7 +1596,13 @@ for(const e of E){
 // Convention: cR = first wall row, fR = first floor row
 //   ceiling: [yT .. cR-1]   wall: [cR .. fR-1]   floor: [fR .. yB]
 // ═══════════════════════════════════════════════════════
-function px(x,y,r,g,b,z){const i=(y*W+x)<<2;D[i]=r;D[i+1]=g;D[i+2]=b;D[i+3]=255;if(z!==undefined)ZB2[y*W+x]=z}
+function px(x,y,r,g,b,z){
+    if(x<0||x>=W||y<0||y>=H)return;
+    const zi=y*W+x;
+    if(z!==undefined&&ZB2[zi]<z)return;
+    const i=zi<<2;D[i]=r;D[i+1]=g;D[i+2]=b;D[i+3]=255;
+    if(z!==undefined)ZB2[zi]=z;
+}
 
 // Textured floor strip — PER-PIXEL sector lookup + writes Z
 function tFloor(col,y0,y1,fZ,ez,rdx,rdy){
@@ -1479,21 +1630,36 @@ function tCeil(col,y0,y1,cZ,ez,rdx,rdy){
         const pd=dz/rd;if(pd<=0||pd>=FAR)continue;
         const wx=P.x+rdx*pd,wy=P.y+rdy*pd;
         const fmx=wx|0,fmy=wy|0;
-        const fs=(fmx>=0&&fmx<MW&&fmy>=0&&fmy<MH)?sec(fmx,fmy):{l:.9,t:[1,1,1],ct:2};
-        const tex=T[fs.ct]||T[2];
-        const tu=((wx*TX)|0)&(TX-1),tv=((wy*TX)|0)&(TX-1);
-        const ti=(tv*TX+tu)<<2;
-        const f=Math.max(.03,1-pd/FAR)*.55*fs.l;
-        px(col,y,Math.min(255,tex[ti]*f*fs.t[0])|0,Math.min(255,tex[ti+1]*f*fs.t[1])|0,Math.min(255,tex[ti+2]*f*fs.t[2])|0,pd);
+        const fs=(fmx>=0&&fmx<MW&&fmy>=0&&fmy<MH)?sec(fmx,fmy):{l:.9,t:[1,1,1],ct:2,sky:0};
+        if(fs.sky){
+            const skyT=y/HALF;
+            let sr=(5+skyT*25)|0,sg=(8+skyT*30)|0,sb=(25+skyT*50)|0;
+            const rayAng=P.a-FOV/2+(col/W)*FOV,elev=(HALF-y)/(H*.8);
+            const gx=Math.floor(rayAng*200),gy=Math.floor(elev*100);
+            const h2=((gx*2654435761)^(gy*2246822519))>>>0;
+            if((h2&0xFF)<4&&elev>.05){const cfx=(rayAng*200)-gx,cfy=(elev*100)-gy,scx=((h2>>8)&0xFF)/255,scy=((h2>>16)&0xFF)/255;
+            if(Math.abs(cfx-scx)+Math.abs(cfy-scy)<.15){sr=180+((h2>>24)&75);sg=sr;sb=sr}}
+            if(skyT>.7){const g2=(skyT-.7)/.3;sr=Math.min(255,sr+(g2*40)|0);sg=Math.min(255,sg+(g2*20)|0)}
+            px(col,y,sr,sg,sb,pd);
+        }else{
+            const tex=T[fs.ct]||T[2];
+            const tu=((wx*TX)|0)&(TX-1),tv=((wy*TX)|0)&(TX-1);
+            const ti=(tv*TX+tu)<<2;
+            const f=Math.max(.03,1-pd/FAR)*.55*fs.l;
+            px(col,y,Math.min(255,tex[ti]*f*fs.t[0])|0,Math.min(255,tex[ti+1]*f*fs.t[1])|0,Math.min(255,tex[ti+2]*f*fs.t[2])|0,pd);
+        }
     }
 }
 
 function render(){
     D32.fill(0xFF000000);
-    ZB2.fill(FAR+1); // clear depth buffer to max
+    ZB2.fill(FAR+1);
     const ez=P.z+EYE;
     const pmx=P.x|0,pmy=P.y|0;
     const ps=sec(pmx,pmy);
+    // Pitch: temporarily shift horizon line (affects ALL projection via HALF)
+    const savedHalf=HALF;
+    HALF=(H>>1)+Math.round(P.pitch);
 
     for(let col=0;col<W;col++){
         const ray=P.a-FOV/2+(col/W)*FOV;
@@ -1506,11 +1672,10 @@ function render(){
         if(rdy<0){sy=-1;sdy=(P.y-my)*ddy}else{sy=1;sdy=(my+1-P.y)*ddy}
 
         let yT=0,yB=H-1;
-        // prev sector state — SMOOTH player.z for floor, absolute cH for ceiling
-        let pF=P.z, pC=ps.cH, pTi=ps.t, pLi=ps.l;
+        let pF=cellFloor(pmx,pmy), pC=ps.cH, pTi=ps.t, pLi=ps.l;
         let pFT=T[ps.ft]||T[1], pCT=T[ps.ct]||T[2];
 
-        for(let step=0;step<30;step++){
+        for(let step=0;step<48;step++){
             let side;
             if(sdx<sdy){sdx+=ddx;mx+=sx;side=0}else{sdy+=ddy;my+=sy;side=1}
             if(mx<0||mx>=MW||my<0||my>=MH)break;
@@ -1529,21 +1694,33 @@ function render(){
             const cR=Math.round(HALF-(pC-ez)/dist*H); // first wall row
             const fR=Math.round(HALF+(ez-pF)/dist*H);  // first floor row
 
+            // ══ FENCE — DDA passes through, rendered separately as sprite-walls ══
+            if(isFence(MAP[my][mx])){
+                continue;
+            }
+
             // ══ SOLID WALL ══
             if(MAP[my][mx]>0){
                 tCeil(col,yT,Math.min(cR-1,yB),pC,ez,rdx,rdy);
                 tFloor(col,Math.max(fR,yT),yB,pF,ez,rdx,rdy);
                 // wall
                 const ws=sec(mx,my);const br=fog*dim*ws.l;
-                const tex=T[MAP[my][mx]];
+                const wType=MAP[my][mx];const tex=T[wType];
                 const secH=pC-pF;const wH=fR-cR;
                 const tS=wH>0?(TX*Math.max(.01,secH))/wH:0;
                 const wy0=Math.max(cR,yT),wy1=Math.min(fR,yB+1);
                 let tP=(wy0-cR)*tS;
+                const doorY=wType===6?Math.round(fR-(wH/Math.max(.1,secH))*1.1):9999;
                 for(let y=wy0;y<wy1;y++){
                     const ty=(tP|0)&(TX-1);tP+=tS;
-                    const ti=(ty*TX+tx)<<2;
-                    px(col,y,Math.min(255,tex[ti]*br*ws.t[0])|0,Math.min(255,tex[ti+1]*br*ws.t[1])|0,Math.min(255,tex[ti+2]*br*ws.t[2])|0,dist);
+                    let ti,wtx;
+                    if(wType===6&&y>=doorY){
+                        const df=(y-doorY)/Math.max(1,fR-doorY);
+                        ti=(Math.min(TX-1,(df*TX)|0)*TX+tx)<<2;wtx=T[6];
+                    }else{
+                        ti=(ty*TX+tx)<<2;wtx=wType===6?T[1]:tex;
+                    }
+                    px(col,y,Math.min(255,wtx[ti]*br*ws.t[0])|0,Math.min(255,wtx[ti+1]*br*ws.t[1])|0,Math.min(255,wtx[ti+2]*br*ws.t[2])|0,dist);
                 }
                 ZBC[col]=dist;break;
             }
@@ -1588,8 +1765,65 @@ function render(){
         }
     }
 
-    // ── Sprites — per-pixel Z-buffer occlusion ──
+    // ── Fence segments: per-column ray-line intersection ──
     const ez2=P.z+EYE;
+    const fenceH=1.6;
+    for(let col=0;col<W;col++){
+        const ray=P.a-FOV/2+(col/W)*FOV;
+        const rx=Math.cos(ray),ry=Math.sin(ray);
+        for(const seg of FENCE_SEGS){
+            // Ray-segment intersection (axis-aligned segments only)
+            let d,u; // d=perpendicular dist, u=position along segment [0..1]
+            if(seg.y0===seg.y1){
+                // Horizontal segment: y=seg.y0, x from seg.x0 to seg.x1
+                if(Math.abs(ry)<.0001)continue;
+                d=(seg.y0-P.y)/ry;
+                if(d<.1||d>FAR)continue;
+                const hitX=P.x+rx*d;
+                u=(hitX-seg.x0)/(seg.x1-seg.x0);
+            }else{
+                // Vertical segment: x=seg.x0, y from seg.y0 to seg.y1
+                if(Math.abs(rx)<.0001)continue;
+                d=(seg.x0-P.x)/rx;
+                if(d<.1||d>FAR)continue;
+                const hitY=P.y+ry*d;
+                u=(hitY-seg.y0)/(seg.y1-seg.y0);
+            }
+            if(u<0||u>1)continue; // miss
+            // Perpendicular distance for correct projection (no fisheye)
+            const pd=d; // already perp for axis-aligned
+            const fog3=Math.max(.1,1-pd/FAR)*.75;
+            const floorH=0; // fence at ground level
+            const ftopR=Math.round(HALF-(floorH+fenceH-ez2)/pd*H);
+            const fbotR=Math.round(HALF+(ez2-floorH)/pd*H);
+            const fy0=Math.max(0,ftopR),fy1=Math.min(H,fbotR);
+            if(fy0>=fy1)continue;
+            // Chain-link mesh pattern (rabitza)
+            const barPx=Math.round(u*64); // 0-63 position along segment
+            const fullH=fbotR-ftopR;
+            // Top and bottom frame rails
+            for(let y=fy0;y<fy1;y++){
+                if(ZB2[y*W+col]<=pd)continue;
+                const vf=(y-ftopR)/Math.max(1,fullH);
+                const vPx=Math.round(vf*64); // 0-63 vertical
+                const isFrame=vf<.03||vf>.97; // top/bottom rail
+                // Diamond mesh: diagonal lines crossing
+                const d1=(barPx+vPx)%5;  // diagonal /
+                const d2=(barPx-vPx+65)%5; // diagonal \
+                const isPost=(barPx%16<1); // vertical posts every 16px
+                const isMesh=(d1<1||d2<1||isPost);
+                if(isFrame||isMesh){
+                    const bright=isFrame?.9:.6;
+                    const c=Math.round(80*fog3*bright);
+                    const i=(y*W+col)<<2;
+                    D[i]=c;D[i+1]=c+3;D[i+2]=c+7;D[i+3]=255;
+                    ZB2[y*W+col]=pd;
+                }
+            }
+        }
+    }
+
+    // ── Sprites — per-pixel Z-buffer occlusion ──
     const sorted=E.map(e=>({e,d:(P.x-e.x)**2+(P.y-e.y)**2})).sort((a,b)=>b.d-a.d);
     for(const{e,d:d2}of sorted){
         const dist=Math.sqrt(d2);if(dist<.3)continue;
@@ -1599,7 +1833,7 @@ function render(){
         if(Math.abs(sa)>FOV/2+.35)continue;
 
         const eF=cellFloor(e.x|0,e.y|0);
-        const eCenter=eF+.5;
+        const eCenter=eF+.5+e.flyZ; // flyZ adds height for flying enemies
         const vOff=((ez2-eCenter)/dist*H)|0;
 
         const sx2=(.5+sa/FOV)*W|0,sh=Math.min(H*2,(H/dist)|0);
@@ -1658,9 +1892,11 @@ function render(){
         let da=Math.atan2(dc.y-P.y,dc.x-P.x)-P.a;
         while(da>Math.PI)da-=Math.PI*2;while(da<-Math.PI)da+=Math.PI*2;
         if(Math.abs(da)>FOV/2+.3)continue;
-        const dsx=(.5+da/FOV)*W|0,dsh=Math.min(H*2,(H/dd)|0);
+        const dsx=(.5+da/FOV)*W|0;
+        const scale=dc.type==='tree'?1.8:dc.type==='lamp'?2.0:dc.type==='barrel'?.6:1.0;
+        const dsh=Math.min(H*2,((H/dd)*scale)|0);
         const df=cellFloor(dc.x|0,dc.y|0);
-        const dvOff=((ez2-(df+.5))/dd*H)|0;
+        const dvOff=((ez2-(df+scale*.5))/dd*H)|0;
         const ddx2=dsx-(dsh>>1),ddy2=((HALF-dsh/2)|0)+dvOff;
         for(let c=Math.max(0,ddx2);c<Math.min(W,ddx2+dsh);c++){
             const tc=(((c-ddx2)/dsh)*64)|0;
@@ -1754,11 +1990,86 @@ function render(){
         }
     }
 
+    HALF=savedHalf; // restore after render
     cx.putImageData(IMG,0,0);
+
+    // ── LASER BEAM ──
+    if(P.laserOn&&curGun===3){
+        const ez3=P.z+EYE;
+        const ld=P.laserDist;
+        // Muzzle: bottom center of screen (gun tip)
+        const mx2=W/2, my2=H-118;
+        // Impact point: project world hit position to screen
+        // Hit is at distance ld along player's aim direction, at floor height
+        const hitFloor=0; // approximate floor at hit point
+        const hitZ=ez3; // laser is horizontal from eye
+        // Screen Y = HALF + (ez - hitZ) / ld * H — but hitZ=ez so it's HALF (horizon)
+        // Except pitch shifts the aim point
+        const pitchOff=P.pitch; // pixels of horizon shift
+        // The crosshair is at screen center (W/2, HALF - pitchShift... no, crosshair stays at screen center)
+        // The beam hits WHERE THE CROSSHAIR POINTS — that's screen center (W/2, H/2)
+        const endX=W/2+(Math.random()-.5)*.4;
+        const endY=H/2+(Math.random()-.5)*.4;
+        // Pulsating beam width
+        const t=Date.now()*.008;
+        const pulse=1+Math.sin(t*7)*.25+Math.sin(t*13)*.15+Math.sin(t*23)*.1; // multi-freq pulse
+        const nearW=(16+Math.random()*5)*pulse;
+        const farW=Math.max(2,(6-ld*.15+Math.random()*2))*pulse;
+        cx.save();
+        // Layer 1: wide outer glow
+        cx.beginPath();
+        const g1=nearW*1.5,g1f=farW*1.5;
+        cx.moveTo(mx2-g1/2,my2);cx.lineTo(endX-g1f/2,endY);
+        cx.lineTo(endX+g1f/2,endY);cx.lineTo(mx2+g1/2,my2);cx.closePath();
+        cx.globalAlpha=(.08+Math.random()*.03)*pulse;
+        cx.fillStyle='#04a';cx.fill();
+        // Layer 2: main beam body
+        cx.beginPath();
+        cx.moveTo(mx2-nearW/2,my2);cx.lineTo(endX-farW/2,endY);
+        cx.lineTo(endX+farW/2,endY);cx.lineTo(mx2+nearW/2,my2);cx.closePath();
+        cx.globalAlpha=.18+Math.random()*.06;
+        cx.fillStyle='#08f';cx.fill();
+        // Layer 3: bright core
+        const cNear=nearW*.45,cFar=farW*.5;
+        cx.beginPath();
+        cx.moveTo(mx2-cNear/2,my2);cx.lineTo(endX-cFar/2,endY);
+        cx.lineTo(endX+cFar/2,endY);cx.lineTo(mx2+cNear/2,my2);cx.closePath();
+        cx.globalAlpha=(.45+Math.random()*.15)*pulse;
+        cx.fillStyle='#4bf';cx.fill();
+        // Layer 4: hot white center
+        const hNear=nearW*.15,hFar=Math.max(.5,farW*.2);
+        cx.beginPath();
+        cx.moveTo(mx2-hNear/2,my2);cx.lineTo(endX-hFar/2,endY);
+        cx.lineTo(endX+hFar/2,endY);cx.lineTo(mx2+hNear/2,my2);cx.closePath();
+        cx.globalAlpha=.5+Math.random()*.3;
+        cx.fillStyle='#def';cx.fill();
+        // Impact spark — scales with distance (closer = bigger)
+        if(P.laserHit){
+            const distScale=Math.max(.3,1-ld/FAR);
+            const spkR=(24+Math.random()*18)*distScale*pulse;
+            cx.globalAlpha=(.5+Math.random()*.3)*distScale;
+            const gr=cx.createRadialGradient(endX,endY,0,endX,endY,spkR);
+            gr.addColorStop(0,'#fff');gr.addColorStop(.2,'#8df');gr.addColorStop(.5,'#4af');gr.addColorStop(1,'rgba(0,80,255,0)');
+            cx.fillStyle=gr;cx.beginPath();cx.arc(endX,endY,spkR+3,0,Math.PI*2);cx.fill();
+            // Tiny random sparks
+            for(let sp=0;sp<3;sp++){
+                const sa2=Math.random()*Math.PI*2,sr2=spkR*(1+Math.random());
+                cx.globalAlpha=.3+Math.random()*.3;
+                cx.fillStyle='#4cf';
+                cx.beginPath();cx.arc(endX+Math.cos(sa2)*sr2,endY+Math.sin(sa2)*sr2,1+Math.random()*2*distScale,0,Math.PI*2);cx.fill();
+            }
+        }
+        // Muzzle flash
+        cx.globalAlpha=.3+Math.random()*.15;
+        const mg=cx.createRadialGradient(mx2,my2,0,mx2,my2,12);
+        mg.addColorStop(0,'#fff');mg.addColorStop(.5,'#4bf');mg.addColorStop(1,'rgba(0,60,255,0)');
+        cx.fillStyle=mg;cx.beginPath();cx.arc(mx2,my2,14,0,Math.PI*2);cx.fill();
+        cx.restore();
+    }
 
     // ── Gun ──
     const w=GUNS[curGun];
-    const rec=P.sT>0?(P.sT/w.cd)*26:0,bob=P.walk?Math.sin(P.bob)*5:0;
+    const rec=curGun===3?(P.laserOn?(Math.random()-.5)*2:0):(P.sT>0?(P.sT/w.cd)*26:0), bob=P.walk?Math.sin(P.bob)*(curGun===3?1.5:5):0;
     cx.drawImage(gunCanvases[curGun],W/2-60,H-138+rec+bob);
     if(P.sT>w.cd*.6){
         cx.save();cx.globalAlpha=((P.sT-w.cd*.6)/(w.cd*.4))*.9;
@@ -1771,7 +2082,7 @@ function render(){
     // HUD
     document.getElementById('shp').textContent='♥ '+Math.max(0,P.hp);
     document.getElementById('sk').textContent='KILLS '+P.kills;
-    document.getElementById('sa').textContent=w.name+' '+P.ammo;
+    document.getElementById('sa').textContent=w.name+' '+P.ammo[curGun];
 
     // minimap
     if(showMap){const mc=document.getElementById('mm').getContext('2d'),T2=3;mc.clearRect(0,0,96,96);
