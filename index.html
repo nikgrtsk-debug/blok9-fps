@@ -1,0 +1,2299 @@
+<!DOCTYPE html><html><head><meta charset="UTF-8"><title>БЛОК-9</title>
+<style>
+*{margin:0;padding:0}body{background:#000;overflow:hidden}
+#c{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);image-rendering:pixelated}
+#hud{position:fixed;bottom:0;left:0;right:0;height:40px;background:#111;border-top:2px solid #333;
+font:bold 15px monospace;color:#ccc;display:flex;align-items:center;justify-content:space-around;pointer-events:none;z-index:10}
+#mm{position:fixed;bottom:48px;right:8px;opacity:.65;z-index:11}
+#dmg{position:fixed;inset:0;pointer-events:none;z-index:9}
+#overlay{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;
+justify-content:center;cursor:pointer;z-index:100;font-family:monospace;color:#c00}
+#overlay h1{font-size:56px;letter-spacing:10px;text-shadow:0 0 40px red}
+#overlay p{color:#666;margin-top:20px;font-size:13px}
+</style></head><body>
+<canvas id="c"></canvas>
+<canvas id="mm" width="96" height="96"></canvas>
+<div id="hud"><span id="shp" style="color:#f44">♥ 100</span><span id="sk">KILLS 0</span><span id="sa" style="color:#fa0">AMMO 50</span></div>
+<div id="dmg"></div>
+<div id="overlay"><h1>БЛОК-9</h1><p>CLICK TO START — WASD move · Mouse look · LMB shoot · Shift run · 1/2/3 weapons · M map</p></div>
+<script>
+'use strict';
+// ═══ CONFIG ═══
+const W=640,H=360,TX=64,FOV=Math.PI/3,FAR=28;let HALF=H>>1;
+const cv=document.getElementById('c');cv.width=W;cv.height=H;
+const cx=cv.getContext('2d');cx.imageSmoothingEnabled=false;
+const IMG=cx.createImageData(W,H),D=IMG.data,D32=new Uint32Array(D.buffer);
+// Full-screen depth buffer: every pixel stores the distance of what was drawn there
+const ZB2=new Float32Array(W*H); // per-pixel z-buffer
+const ZBC=new Float32Array(W);   // per-column z (for backward compat)
+function rsz(){const s=Math.min(innerWidth/W,innerHeight/(H+44));cv.style.width=W*s+'px';cv.style.height=H*s+'px'}
+rsz();onresize=rsz;
+
+// ═══ MAP 32×32 — Soviet apartment district ═══
+// 1=panel 2=window 3=metal 4=asphalt(unused as wall) 5=fence 6=door
+const MW=32,MH=32,MAP=[
+[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,1,2,1,1,2,1,1,0,0,0,0,1,1,2,1,1,2,1,1,2,1,1,2,1,1,1,0,0,1],
+[1,0,1,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1],
+[1,0,1,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1],
+[1,0,1,0,0,1,1,0,0,1,0,0,0,0,1,0,0,0,1,1,0,0,1,1,0,0,0,0,1,0,0,1],
+[1,0,1,0,0,1,1,0,0,1,0,0,0,0,1,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,1],
+[1,0,1,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,1],
+[1,0,2,1,6,1,1,6,1,2,0,0,0,0,2,1,6,1,2,1,1,1,1,2,1,6,1,1,2,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,10,5,5,5,5,5,5,5,5,11,0,0,0,0,0,0,0,0,0,0,0,3,3,3,3,3,3,3,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,12,7,7,0,7,7,7,7,7,13,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,0,3,3,3,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,2,1,1,2,1,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,1,2,1,2,1,1,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,0,0,0,0,0,1,0,0,0,0,1,0,0,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,0,0,0,0,0,1,0,0,0,0,1,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,0,0,1,0,0,1,0,0,0,0,2,1,6,1,6,1,1,2,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,2,1,6,1,6,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]];
+
+// ═══ FLOOR HEIGHTS (flat urban) ═══
+const FH=new Float32Array(MW*MH);
+// park slightly lower
+for(let y=15;y<=18;y++)for(let x=3;x<=10;x++)if(!MAP[y][x])FH[y*MW+x]=-.03;
+
+let liftVal=0,liftDir=1;
+function cellFloor(mx,my){if(mx<0||mx>=MW||my<0||my>=MH)return 0;return FH[my*MW+mx]}
+const EYE=.41;
+
+// ═══ SECTOR: urban zones ═══
+function sec(x,y){
+    // Park interior (grass, open sky)
+    if(y>=14&&y<=19&&x>=2&&x<=11&&MAP[y][x]===0)
+        return{l:1.0,t:[.75,1.1,.75],cH:2.8,ft:8,ct:7,sky:1};
+    if(y>=14&&y<=20&&x>=23&&x<=29&&MAP[y][x]===0)
+        return{l:.85,t:[.9,.9,.95],cH:2.8,ft:7,ct:7,sky:1};
+    if(y>=3&&y<=9&&x>=2&&x<=9&&MAP[y][x]===0)
+        return{l:.45,t:[1,.95,.85],cH:1.2,ft:7,ct:1,sky:0};
+    if(y>=3&&y<=9&&x>=14&&x<=28&&MAP[y][x]===0)
+        return{l:.45,t:[1,.95,.85],cH:1.2,ft:7,ct:1,sky:0};
+    if(y>=21&&y<=26&&x>=13&&x<=20&&MAP[y][x]===0)
+        return{l:.4,t:[1,.9,.8],cH:1.2,ft:7,ct:1,sky:0};
+    if(y>=23&&y<=27&&x>=2&&x<=8&&MAP[y][x]===0)
+        return{l:.4,t:[1,.9,.8],cH:1.2,ft:7,ct:1,sky:0};
+    if(y>=21&&y<=27&&x>=9&&x<=12&&MAP[y][x]===0)
+        return{l:.95,t:[.85,1.0,.85],cH:2.8,ft:8,ct:7,sky:1};
+    return{l:.9,t:[.88,.88,.92],cH:2.8,ft:7,ct:7,sky:1};
+}
+
+// ═══ TEXTURES — procedural fallback + PNG loader ═══
+function lcg(s){s>>>=0;return()=>{s=(s*1664525+1013904223)>>>0;return s/0xFFFFFFFF}}
+function mkT(fn){const d=new Uint8ClampedArray(TX*TX*4);fn(d);return d}
+// Fallback procedural textures (indices 1-8)
+// 1=panel 2=window 3=metal 4=blood 5=fence 6=door 7=asphalt 8=grass
+const T=[null,
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*15,s=y%16===0,i=(y*TX+x)*4;d[i]=140+n+(s?-30:0);d[i+1]=145+n+(s?-30:0);d[i+2]=140+n+(s?-25:0);d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const win=y>16&&y<48&&x>8&&x<56,i=(y*TX+x)*4;if(win){d[i]=20;d[i+1]=30;d[i+2]=50}else{d[i]=140;d[i+1]=145;d[i+2]=140}d[i+3]=255}}),
+mkT(d=>{const r=lcg(77);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const s2=y%16===0||x%16===0,n=r()*.12;let v=112+n*32;if(s2)v-=38;const i=(y*TX+x)*4;d[i]=v-10;d[i+1]=v;d[i+2]=v+18;d[i+3]=255}}),
+mkT(d=>{const r=lcg(666);for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=r(),rv=88+n*68,i=(y*TX+x)*4;d[i]=rv;d[i+1]=4+n*14;d[i+2]=4+n*10;d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const bar=x%8===0||x%8===1||y<=1||y>=62,i=(y*TX+x)*4;if(bar){d[i]=80;d[i+1]=85;d[i+2]=90}else{d[i]=255;d[i+1]=0;d[i+2]=255}d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*20,i=(y*TX+x)*4;d[i]=90+n;d[i+1]=60+n;d[i+2]=30+n;d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*12,i=(y*TX+x)*4;d[i]=55+n;d[i+1]=55+n;d[i+2]=58+n;d[i+3]=255}}),
+mkT(d=>{for(let y=0;y<TX;y++)for(let x=0;x<TX;x++){const n=Math.random()*20,i=(y*TX+x)*4;d[i]=30+n;d[i+1]=60+n;d[i+2]=25+n;d[i+3]=255}})];
+
+// Load PNG textures over fallbacks
+const TEX_NAMES=[null,'tex_panel','tex_window','tex_metal','tex_blood','tex_fence','tex_door','tex_asphalt','tex_grass'];
+async function loadTextures(){
+    for(let i=1;i<TEX_NAMES.length;i++){
+        try{const img=await loadSpriteImg('assets/'+TEX_NAMES[i]+'.png');T[i]=img;
+        }catch(e){console.warn('Missing tex:',TEX_NAMES[i])}
+    }
+}
+
+// ═══ DECORATIONS (sprite props) ═══
+// ═══ FENCE SEGMENTS — wall-aligned billboards built from MAP ═══
+// Each segment: {x0,y0,x1,y1,cx,cy} — line from (x0,y0) to (x1,y1), center (cx,cy)
+// Park fence: 5 line segments (hardcoded, no per-cell mess)
+const FENCE_SEGS=[
+    {x0:2,y0:14,x1:12,y1:14},  // north
+    {x0:2,y0:20,x1:5,y1:20},   // south (left of gate)
+    {x0:6,y0:20,x1:12,y1:20},  // south (right of gate)
+    {x0:2,y0:14,x1:2,y1:20},   // west
+    {x0:12,y0:14,x1:12,y1:20}, // east
+];
+
+let DECOR_SPRITES={};
+const DECORS=[
+    {x:4.5,y:16.5,type:'tree'},{x:8.5,y:15.5,type:'tree'},{x:5.5,y:18.5,type:'tree'},{x:9.5,y:18.5,type:'tree'},
+    {x:11.5,y:10.5,type:'bush'},{x:13.5,y:10.5,type:'bush'},{x:10.5,y:21.5,type:'bush'},{x:5.5,y:13.5,type:'bush'},{x:22.5,y:13.5,type:'bush'},
+    {x:10.5,y:1.5,type:'lamp'},{x:22.5,y:1.5,type:'lamp'},{x:10.5,y:11.5,type:'lamp'},{x:22.5,y:11.5,type:'lamp'},{x:10.5,y:29.5,type:'lamp'},{x:22.5,y:29.5,type:'lamp'},
+    {x:1.5,y:10.5,type:'barrel'},{x:29.5,y:10.5,type:'barrel'},{x:12.5,y:21.5,type:'barrel'},{x:9.5,y:27.5,type:'barrel'},{x:22.5,y:20.5,type:'barrel'},
+];
+async function loadDecorSprites(){
+    for(const n of['bush','tree','lamp','barrel']){
+        try{DECOR_SPRITES[n]=await loadSpriteImg('assets/decor_'+n+'.png')}catch(e){}
+    }
+}
+
+// ═══ ENEMY SPRITES — loaded from PNG assets ═══
+function loadSpriteImg(url){
+    return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{
+        const c=document.createElement('canvas');c.width=c.height=64;
+        c.getContext('2d').drawImage(img,0,0,64,64);
+        res(c.getContext('2d').getImageData(0,0,64,64).data);
+    };img.onerror=()=>rej(url);img.src=url})}
+// Fallback: 1px red square if PNG missing
+function mkSprite(fn){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');fn(g);return g.getImageData(0,0,64,64).data}
+const FALLBACK=mkSprite(g=>{g.fillStyle='#f00';g.fillRect(16,16,32,48)});
+
+// Sprite storage: per enemy type, 8 dirs + dead + attack = 10 sprites
+// ESPRITES[typeIdx] = { dirs:[8], dead, attack }
+const ESPRITES=[null,null,null,null]; // filled by loader
+const ENAMES=['imp','zombie','caco','pinky'];
+
+async function loadAllSprites(){
+    const L=async(u)=>{try{return await loadSpriteImg('assets/'+u)}catch(e){console.warn('Missing:',u);return FALLBACK}};
+    for(let t=0;t<4;t++){
+        const n=ENAMES[t];
+        const dirs=await Promise.all([0,1,2,3,4,5,6,7].map(d=>L(n+'_'+d+'.png')));
+        const dead=await L(n+'_dead.png');
+        const atk=await L(n+'_attack.png');
+        ESPRITES[t]={dirs,dead,atk};
+    }
+    console.log('All 40 sprites loaded');
+}
+
+// Get correct directional sprite for an enemy
+function getEnemySprite(e){
+    const sp=ESPRITES[e.type];
+    if(!sp)return FALLBACK;
+    if(!e.alive)return sp.dead;
+    if(e.shootAnim>0&&sp.atk)return sp.atk;
+    // Calculate direction: angle from enemy to player relative to enemy facing
+    const toPlayerAng=Math.atan2(P.y-e.y,P.x-e.x);
+    const facing=e.facing||0;
+    let rel=toPlayerAng-facing;
+    while(rel>Math.PI)rel-=Math.PI*2;
+    while(rel<-Math.PI)rel+=Math.PI*2;
+    // Map to 0-7: 0=front (player facing us), 4=back
+    let idx=Math.round(rel/(Math.PI/4))&7;
+    return sp.dirs[idx]||sp.dirs[0];
+}
+
+/*  OLD PROCEDURAL SPRITES DELETED —
+const IMP_A=mkSprite(g=>{
+    // legs (digitigrade, thick)
+    g.fillStyle='#2a1400';g.fillRect(20,48,10,16);g.fillRect(34,48,10,16);
+    // cloven hooves
+    g.fillStyle='#1a0a00';g.fillRect(18,60,6,4);g.fillRect(26,60,5,4);g.fillRect(32,60,5,4);g.fillRect(40,60,6,4);
+    // torso — muscular, scarred
+    g.fillStyle='#4a2808';g.fillRect(16,26,32,24);
+    // exposed ribs (gore detail)
+    g.fillStyle='#6a1a0a';for(let i=0;i<4;i++)g.fillRect(20,29+i*5,24,2);
+    // abs/belly darker
+    g.fillStyle='#3a1a04';g.fillRect(24,38,16,10);
+    // arms — long, muscular
+    g.fillStyle='#3e1c06';g.fillRect(6,28,12,22);g.fillRect(46,28,12,22);
+    // claws — sharp, 3 fingers
+    g.fillStyle='#1a0800';
+    g.beginPath();g.moveTo(6,50);g.lineTo(2,56);g.lineTo(8,50);g.fill();
+    g.beginPath();g.moveTo(10,50);g.lineTo(6,58);g.lineTo(12,50);g.fill();
+    g.beginPath();g.moveTo(14,50);g.lineTo(11,55);g.lineTo(16,50);g.fill();
+    g.beginPath();g.moveTo(50,50);g.lineTo(53,56);g.lineTo(56,50);g.fill();
+    g.beginPath();g.moveTo(54,50);g.lineTo(58,58);g.lineTo(58,50);g.fill();
+    g.beginPath();g.moveTo(46,50);g.lineTo(48,55);g.lineTo(50,50);g.fill();
+    // neck
+    g.fillStyle='#3a1a04';g.fillRect(26,16,12,12);
+    // head — skull-like
+    g.fillStyle='#3a1804';g.beginPath();g.ellipse(32,16,14,13,0,0,7);g.fill();
+    // brow ridge
+    g.fillStyle='#2a1004';g.fillRect(18,10,28,5);
+    // horns — curved back
+    g.fillStyle='#1a0800';
+    g.beginPath();g.moveTo(22,10);g.lineTo(14,-2);g.lineTo(18,0);g.lineTo(24,10);g.fill();
+    g.beginPath();g.moveTo(42,10);g.lineTo(50,-2);g.lineTo(46,0);g.lineTo(40,10);g.fill();
+    // eye sockets — deep, dark
+    g.fillStyle='#0a0200';
+    g.beginPath();g.ellipse(25,15,7,5,0,0,7);g.fill();
+    g.beginPath();g.ellipse(39,15,7,5,0,0,7);g.fill();
+    // eyes — hellfire glow
+    g.fillStyle='#FF2200';
+    g.beginPath();g.ellipse(25,15,5,3.5,0,0,7);g.fill();
+    g.beginPath();g.ellipse(39,15,5,3.5,0,0,7);g.fill();
+    // pupil glow
+    g.fillStyle='#FF8800';
+    g.beginPath();g.ellipse(25,14,2.5,2,0,0,7);g.fill();
+    g.beginPath();g.ellipse(39,14,2.5,2,0,0,7);g.fill();
+    // snarling mouth — wide, toothy
+    g.fillStyle='#400';g.fillRect(22,22,20,6);
+    g.fillStyle='#ddd';[23,26,29,32,35,38].forEach(x=>g.fillRect(x,22,2,3));
+    // lower fangs
+    g.fillStyle='#ccc';g.fillRect(24,27,3,3);g.fillRect(37,27,3,3);
+    // dripping blood from mouth
+    g.fillStyle='#800';g.fillRect(28,28,2,4);g.fillRect(34,28,2,3);
+});
+// IMP attack: arms forward, fireball in hands
+const IMP_ATK=mkSprite(g=>{
+    // same body as idle but arms thrust forward with fireball
+    g.fillStyle='#2a1400';g.fillRect(20,48,10,16);g.fillRect(34,48,10,16);
+    g.fillStyle='#1a0a00';g.fillRect(18,60,6,4);g.fillRect(26,60,5,4);g.fillRect(32,60,5,4);g.fillRect(40,60,6,4);
+    g.fillStyle='#4a2808';g.fillRect(16,26,32,24);
+    g.fillStyle='#6a1a0a';for(let i=0;i<4;i++)g.fillRect(20,29+i*5,24,2);
+    g.fillStyle='#3a1a04';g.fillRect(26,16,12,12);
+    g.fillStyle='#3a1804';g.beginPath();g.ellipse(32,16,14,13,0,0,7);g.fill();
+    g.fillStyle='#1a0800';g.beginPath();g.moveTo(22,10);g.lineTo(14,-2);g.lineTo(24,10);g.fill();
+    g.beginPath();g.moveTo(42,10);g.lineTo(50,-2);g.lineTo(40,10);g.fill();
+    g.fillStyle='#FF2200';g.beginPath();g.ellipse(25,15,5,3.5,0,0,7);g.fill();
+    g.beginPath();g.ellipse(39,15,5,3.5,0,0,7);g.fill();
+    g.fillStyle='#400';g.fillRect(22,22,20,6);g.fillStyle='#ddd';[23,27,31,35].forEach(x=>g.fillRect(x,22,2,3));
+    // arms thrust forward
+    g.fillStyle='#3e1c06';g.fillRect(4,26,14,10);g.fillRect(46,26,14,10);
+    g.fillStyle='#3e1c06';g.fillRect(0,28,8,8);g.fillRect(56,28,8,8);
+    // FIREBALL between hands
+    g.fillStyle='#fa0';g.beginPath();g.ellipse(32,32,8,7,0,0,7);g.fill();
+    g.fillStyle='#ff4';g.beginPath();g.ellipse(32,31,5,4,0,0,7);g.fill();
+    g.fillStyle='#fff';g.beginPath();g.ellipse(32,30,2,2,0,0,7);g.fill();
+});
+const IMP_D=mkSprite(g=>{
+    g.fillStyle='#400';g.beginPath();g.ellipse(32,56,26,8,0,0,7);g.fill();
+    g.fillStyle='#600';g.beginPath();g.ellipse(30,52,18,7,-.2,0,7);g.fill();
+    g.fillStyle='#3a1a06';g.beginPath();g.ellipse(32,46,12,11,0,0,7);g.fill();
+    // gore details
+    g.fillStyle='#800';g.fillRect(24,50,4,6);g.fillRect(36,48,5,5);
+});
+
+// ── TYPE 1: ZOMBIE SHOTGUNNER — undead soldier, green-grey skin, holds shotgun ──
+const HK_A=mkSprite(g=>{
+    // boots
+    g.fillStyle='#2a2a1a';g.fillRect(22,56,8,8);g.fillRect(36,56,8,8);
+    // pants — torn military
+    g.fillStyle='#3a4a2a';g.fillRect(22,42,8,16);g.fillRect(36,42,8,16);
+    g.fillStyle='#2a3a1a';g.fillRect(24,48,4,4);g.fillRect(38,50,3,3); // tears
+    // torso — ripped uniform, exposed flesh
+    g.fillStyle='#4a5a3a';g.fillRect(18,22,28,22); // jacket
+    g.fillStyle='#3a4a2a';g.fillRect(20,24,10,8); // pocket
+    g.fillStyle='#6a4a3a';g.fillRect(30,28,12,10); // exposed chest wound
+    g.fillStyle='#8a2a1a';g.fillRect(32,30,8,6); // gore
+    // left arm (free)
+    g.fillStyle='#5a6a4a';g.fillRect(8,24,12,20);
+    g.fillStyle='#7a8a6a';g.fillRect(8,42,8,6); // hand
+    // right arm holding shotgun
+    g.fillStyle='#5a6a4a';g.fillRect(44,24,12,16);
+    g.fillStyle='#7a8a6a';g.fillRect(48,38,6,5); // hand on grip
+    // ── SHOTGUN ──
+    g.fillStyle='#333';g.fillRect(50,16,4,28); // barrel
+    g.fillStyle='#444';g.fillRect(51,16,2,28);
+    g.fillStyle='#555';g.fillRect(50,14,4,4); // muzzle
+    g.fillStyle='#2a2a2a';g.fillRect(48,36,6,10); // stock/grip
+    g.fillStyle='#5a3a10';g.fillRect(47,42,8,6); // wooden foregrip
+    // neck
+    g.fillStyle='#6a7a5a';g.fillRect(28,14,8,10);
+    // head — zombie: sunken, grey-green
+    g.fillStyle='#6a7a5a';g.beginPath();g.ellipse(32,12,12,11,0,0,7);g.fill();
+    // jaw — slack, broken
+    g.fillStyle='#5a6a4a';g.fillRect(24,18,20,6);
+    // teeth — scattered
+    g.fillStyle='#aa9';g.fillRect(26,18,2,3);g.fillRect(32,18,2,3);g.fillRect(38,18,2,3);
+    // eyes — dead white with red dot
+    g.fillStyle='#111';
+    g.beginPath();g.ellipse(26,11,5,4,0,0,7);g.fill();
+    g.beginPath();g.ellipse(38,11,5,4,0,0,7);g.fill();
+    g.fillStyle='#ddd';
+    g.beginPath();g.ellipse(26,11,3.5,2.5,0,0,7);g.fill();
+    g.beginPath();g.ellipse(38,11,3.5,2.5,0,0,7);g.fill();
+    g.fillStyle='#c22';
+    g.beginPath();g.ellipse(27,11,1.5,1.5,0,0,7);g.fill();
+    g.beginPath();g.ellipse(39,11,1.5,1.5,0,0,7);g.fill();
+    // blood drip from mouth
+    g.fillStyle='#800';g.fillRect(30,23,3,4);
+    // helmet remnant
+    g.fillStyle='#3a4a2a';g.fillRect(20,2,24,6);
+    g.fillStyle='#2a3a1a';g.fillRect(22,0,20,4);
+});
+// ZOMBIE attack: shotgun raised, muzzle flash
+const HK_ATK=mkSprite(g=>{
+    // boots + pants
+    g.fillStyle='#2a2a1a';g.fillRect(22,56,8,8);g.fillRect(36,56,8,8);
+    g.fillStyle='#3a4a2a';g.fillRect(22,42,8,16);g.fillRect(36,42,8,16);
+    // torso
+    g.fillStyle='#4a5a3a';g.fillRect(18,22,28,22);
+    g.fillStyle='#6a4a3a';g.fillRect(30,28,12,10);g.fillStyle='#8a2a1a';g.fillRect(32,30,8,6);
+    // arms — both holding shotgun aimed forward
+    g.fillStyle='#5a6a4a';g.fillRect(6,22,14,12);g.fillRect(44,22,14,12);
+    g.fillStyle='#7a8a6a';g.fillRect(4,28,8,6);g.fillRect(52,28,8,6);
+    // SHOTGUN aimed forward (horizontal)
+    g.fillStyle='#333';g.fillRect(10,26,44,4);g.fillStyle='#444';g.fillRect(12,27,40,2);
+    // MUZZLE FLASH
+    g.fillStyle='#ff8';g.beginPath();g.ellipse(8,28,7,6,0,0,7);g.fill();
+    g.fillStyle='#fff';g.beginPath();g.ellipse(8,28,4,3,0,0,7);g.fill();
+    // head
+    g.fillStyle='#6a7a5a';g.beginPath();g.ellipse(32,12,12,11,0,0,7);g.fill();
+    g.fillStyle='#5a6a4a';g.fillRect(24,18,20,6);
+    g.fillStyle='#aa9';g.fillRect(26,18,2,3);g.fillRect(32,18,2,3);g.fillRect(38,18,2,3);
+    g.fillStyle='#111';g.beginPath();g.ellipse(26,11,5,4,0,0,7);g.fill();g.beginPath();g.ellipse(38,11,5,4,0,0,7);g.fill();
+    g.fillStyle='#ddd';g.beginPath();g.ellipse(26,11,3.5,2.5,0,0,7);g.fill();g.beginPath();g.ellipse(38,11,3.5,2.5,0,0,7);g.fill();
+    g.fillStyle='#c22';g.beginPath();g.ellipse(27,11,1.5,1.5,0,0,7);g.fill();g.beginPath();g.ellipse(39,11,1.5,1.5,0,0,7);g.fill();
+    g.fillStyle='#3a4a2a';g.fillRect(20,2,24,6);
+});
+const HK_D=mkSprite(g=>{
+    g.fillStyle='#2a2a1a';g.beginPath();g.ellipse(32,56,26,8,0,0,7);g.fill();
+    g.fillStyle='#4a5a3a';g.beginPath();g.ellipse(30,50,18,8,-.15,0,7);g.fill();
+    g.fillStyle='#6a7a5a';g.beginPath();g.ellipse(34,44,12,10,0,0,7);g.fill();
+    // dropped shotgun
+    g.fillStyle='#333';g.fillRect(40,54,16,3);g.fillStyle='#5a3a10';g.fillRect(42,56,10,3);
+});
+
+// ── TYPE 2: CACODEMON — floating red sphere, one green eye, big mouth ──
+const CACO_A=mkSprite(g=>{
+    // body — large red sphere
+    g.fillStyle='#8a1a1a';g.beginPath();g.ellipse(32,32,26,26,0,0,7);g.fill();
+    // darker shading on bottom
+    g.fillStyle='#6a0a0a';g.beginPath();g.ellipse(32,38,24,18,0,0,7);g.fill();
+    // highlight on top
+    g.fillStyle='#aa2a2a';g.beginPath();g.ellipse(30,22,16,10,-.2,0,7);g.fill();
+    g.fillStyle='#ba3a3a';g.beginPath();g.ellipse(28,18,8,5,-.3,0,7);g.fill();
+    // single large eye — green, central
+    g.fillStyle='#002200';g.beginPath();g.ellipse(32,24,11,10,0,0,7);g.fill();
+    g.fillStyle='#00cc00';g.beginPath();g.ellipse(32,24,9,8,0,0,7);g.fill();
+    g.fillStyle='#00ff44';g.beginPath();g.ellipse(32,22,5,5,0,0,7);g.fill();
+    g.fillStyle='#aaffaa';g.beginPath();g.ellipse(30,20,3,2.5,0,0,7);g.fill();
+    // pupil
+    g.fillStyle='#000';g.beginPath();g.ellipse(32,24,3,4,0,0,7);g.fill();
+    // mouth — wide, underneath eye
+    g.fillStyle='#300';g.beginPath();g.ellipse(32,40,16,8,0,0,7);g.fill();
+    // teeth — jagged
+    g.fillStyle='#ddd';
+    for(let i=0;i<8;i++){const x=20+i*3.5,up=i%2;
+        g.fillRect(x,up?34:36,2,up?4:3)}
+    // lower teeth
+    for(let i=0;i<6;i++){const x=22+i*3.5;
+        g.fillRect(x,44,2,3)}
+    // small horns on top
+    g.fillStyle='#5a0a0a';
+    g.beginPath();g.moveTo(20,10);g.lineTo(16,2);g.lineTo(22,8);g.fill();
+    g.beginPath();g.moveTo(44,10);g.lineTo(48,2);g.lineTo(42,8);g.fill();
+    g.beginPath();g.moveTo(32,8);g.lineTo(32,0);g.lineTo(34,6);g.fill();
+    // blue lightning crackling around (detail spots)
+    g.fillStyle='#44f';g.fillRect(8,28,2,2);g.fillRect(54,32,2,2);g.fillRect(12,42,2,2);g.fillRect(50,20,2,2);
+});
+// CACO attack: mouth wide open, green energy ball forming
+const CACO_ATK=mkSprite(g=>{
+    g.fillStyle='#8a1a1a';g.beginPath();g.ellipse(32,32,26,26,0,0,7);g.fill();
+    g.fillStyle='#6a0a0a';g.beginPath();g.ellipse(32,38,24,18,0,0,7);g.fill();
+    g.fillStyle='#aa2a2a';g.beginPath();g.ellipse(30,22,16,10,-.2,0,7);g.fill();
+    // eye — angry, narrowed
+    g.fillStyle='#002200';g.beginPath();g.ellipse(32,22,10,8,0,0,7);g.fill();
+    g.fillStyle='#00cc00';g.beginPath();g.ellipse(32,22,8,6,0,0,7);g.fill();
+    g.fillStyle='#00ff44';g.beginPath();g.ellipse(32,20,4,4,0,0,7);g.fill();
+    g.fillStyle='#000';g.beginPath();g.ellipse(32,22,2,3,0,0,7);g.fill();
+    // MOUTH WIDE OPEN
+    g.fillStyle='#200';g.beginPath();g.ellipse(32,42,18,12,0,0,7);g.fill();
+    g.fillStyle='#ddd';for(let i=0;i<9;i++)g.fillRect(18+i*3.5,32,2,4);
+    for(let i=0;i<7;i++)g.fillRect(20+i*3.5,48,2,4);
+    // GREEN ENERGY BALL in mouth
+    g.fillStyle='#0f0';g.beginPath();g.ellipse(32,42,10,9,0,0,7);g.fill();
+    g.fillStyle='#8f8';g.beginPath();g.ellipse(32,41,6,5,0,0,7);g.fill();
+    g.fillStyle='#fff';g.beginPath();g.ellipse(32,40,3,2,0,0,7);g.fill();
+    // energy crackling
+    g.fillStyle='#0f0';g.fillRect(20,38,4,2);g.fillRect(40,40,4,2);g.fillRect(28,50,3,2);g.fillRect(36,34,3,2);
+    // horns
+    g.fillStyle='#5a0a0a';
+    g.beginPath();g.moveTo(20,10);g.lineTo(16,2);g.lineTo(22,8);g.fill();
+    g.beginPath();g.moveTo(44,10);g.lineTo(48,2);g.lineTo(42,8);g.fill();
+});
+const CACO_D=mkSprite(g=>{
+    g.fillStyle='#4a0a0a';g.beginPath();g.ellipse(32,48,24,16,0,0,7);g.fill();
+    g.fillStyle='#6a1a1a';g.beginPath();g.ellipse(32,42,20,14,.1,0,7);g.fill();
+    g.fillStyle='#002200';g.beginPath();g.ellipse(32,36,7,6,0,0,7);g.fill();
+    g.fillStyle='#004400';g.beginPath();g.ellipse(32,36,4,3,0,0,7);g.fill();
+});
+
+// ── TYPE 3: PINKY — bull demon, pink/brown, huge jaw, charges ──
+const PINKY_A=mkSprite(g=>{
+    // hind legs (thick, digitigrade)
+    g.fillStyle='#7a3a3a';g.fillRect(18,48,10,16);g.fillRect(38,48,10,16);
+    g.fillStyle='#5a2a2a';g.fillRect(16,58,8,6);g.fillRect(42,58,8,6);
+    // massive body — wide, low, muscular
+    g.fillStyle='#9a5050';g.beginPath();g.ellipse(32,36,24,18,0,0,7);g.fill();
+    // darker back
+    g.fillStyle='#7a3a3a';g.beginPath();g.ellipse(32,30,22,12,0,0,7);g.fill();
+    // spine ridges
+    g.fillStyle='#5a2a2a';for(let i=0;i<5;i++)g.fillRect(24+i*4,22,3,6);
+    // front legs (thick)
+    g.fillStyle='#8a4545';g.fillRect(10,36,10,18);g.fillRect(44,36,10,18);
+    g.fillStyle='#5a2a2a';g.fillRect(8,52,8,5);g.fillRect(48,52,8,5);
+    // head — massive, low, wide jaw
+    g.fillStyle='#9a5555';g.beginPath();g.ellipse(32,22,18,14,0,0,7);g.fill();
+    // brow ridge — heavy
+    g.fillStyle='#6a3030';g.fillRect(14,12,36,6);
+    // eyes — small, angry, yellow
+    g.fillStyle='#220';g.beginPath();g.ellipse(22,16,4,3,0,0,7);g.fill();
+    g.beginPath();g.ellipse(42,16,4,3,0,0,7);g.fill();
+    g.fillStyle='#ff0';g.beginPath();g.ellipse(22,16,2.5,2,0,0,7);g.fill();
+    g.beginPath();g.ellipse(42,16,2.5,2,0,0,7);g.fill();
+    // MASSIVE JAW — open, full of teeth
+    g.fillStyle='#4a1515';g.fillRect(16,26,32,12);
+    // upper teeth — large, sharp
+    g.fillStyle='#ddd';[17,21,25,29,33,37,41,45].forEach(x=>g.fillRect(x,26,3,5));
+    // lower jaw
+    g.fillStyle='#7a3535';g.fillRect(18,36,28,6);
+    g.fillStyle='#ddd';[20,24,28,32,36,40].forEach(x=>g.fillRect(x,36,3,4));
+    // drool
+    g.fillStyle='#a88';g.fillRect(26,40,2,4);g.fillRect(34,40,2,5);
+    // nostrils
+    g.fillStyle='#4a1515';g.fillRect(28,20,3,3);g.fillRect(35,20,3,3);
+});
+// Pinky attack: lunging forward, jaw wider
+const PINKY_ATK=mkSprite(g=>{
+    g.fillStyle='#7a3a3a';g.fillRect(20,50,10,14);g.fillRect(38,50,10,14);
+    g.fillStyle='#9a5050';g.beginPath();g.ellipse(32,38,24,16,0,0,7);g.fill();
+    g.fillStyle='#7a3a3a';g.beginPath();g.ellipse(32,32,22,12,0,0,7);g.fill();
+    g.fillStyle='#5a2a2a';for(let i=0;i<5;i++)g.fillRect(24+i*4,24,3,5);
+    g.fillStyle='#8a4545';g.fillRect(6,34,12,18);g.fillRect(46,34,12,18);
+    // head thrust forward
+    g.fillStyle='#9a5555';g.beginPath();g.ellipse(32,18,20,15,0,0,7);g.fill();
+    g.fillStyle='#6a3030';g.fillRect(12,8,40,7);
+    g.fillStyle='#ff0';g.beginPath();g.ellipse(22,12,2.5,2,0,0,7);g.fill();
+    g.beginPath();g.ellipse(42,12,2.5,2,0,0,7);g.fill();
+    // JAW WIDE OPEN — lunging bite
+    g.fillStyle='#3a0a0a';g.fillRect(12,24,40,16);
+    g.fillStyle='#eee';[14,19,24,29,34,39,44,48].forEach(x=>g.fillRect(x,24,4,6));
+    g.fillStyle='#7a3535';g.fillRect(14,38,36,8);
+    g.fillStyle='#eee';[16,22,28,34,40].forEach(x=>g.fillRect(x,38,4,5));
+    // blood on teeth
+    g.fillStyle='#a00';g.fillRect(20,28,3,3);g.fillRect(36,30,4,3);g.fillRect(44,26,3,4);
+});
+const PINKY_D=mkSprite(g=>{
+    g.fillStyle='#4a1a1a';g.beginPath();g.ellipse(32,54,28,10,0,0,7);g.fill();
+    g.fillStyle='#7a3a3a';g.beginPath();g.ellipse(30,48,22,12,-.1,0,7);g.fill();
+    g.fillStyle='#9a5050';g.beginPath();g.ellipse(34,42,16,10,0,0,7);g.fill();
+    // jaw slack
+    g.fillStyle='#ddd';g.fillRect(28,48,3,3);g.fillRect(36,50,3,3);
+});
+
+*/ // end of deleted procedural sprites
+
+// Enemy type definitions
+// ai: 'imp'=fast+fireballs, 'zombie'=hitscan, 'caco'=float+splash, 'pinky'=charge
+const ETYPES=[
+    {name:'Imp',hp:120,spd:.028,dmg:8,atkCd:35,sight:11,ai:'imp',prefDist:4,
+     shootCd:30,projSpd:.14,projDmg:8,projCol:[255,120,20],projSz:.08,splash:0,
+     },
+    {name:'Zombie',hp:80,spd:.01,dmg:5,atkCd:35,sight:12,ai:'zombie',prefDist:5,
+     shootCd:40,projSpd:0,projDmg:0,projCol:null,projSz:0,splash:0,
+     hitscanDmg:12,hitscanSpread:.18,hitscanPellets:3,
+     },
+    {name:'Cacodemon',hp:200,spd:.013,dmg:6,atkCd:80,sight:16,ai:'caco',prefDist:6,
+     shootCd:90,projSpd:.09,projDmg:25,projCol:[30,255,60],projSz:.2,splash:2.5,
+     flies:true,flyBase:.8,flyRange:1.5, // flies: hovers at flyBase..flyBase+flyRange above floor
+     },
+    {name:'Pinky',hp:250,spd:.032,dmg:22,atkCd:30,sight:10,ai:'pinky',prefDist:1,
+     shootCd:0,projSpd:0,projDmg:0,projCol:null,projSz:0,splash:0,
+     },
+];
+
+// ═══ A* PATHFINDING (grid-based, cached) ═══
+// Precompute walkability grid (1=walkable, 0=blocked)
+const NAV=new Uint8Array(MW*MH);
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)NAV[y*MW+x]=MAP[y][x]===0?1:0;
+
+function findPath(sx,sy,gx,gy,maxSteps){
+    sx=sx|0;sy=sy|0;gx=gx|0;gy=gy|0;
+    if(sx===gx&&sy===gy)return null;
+    if(!NAV[sy*MW+sx]||!NAV[gy*MW+gx])return null;
+    // A* with Manhattan heuristic
+    const OPEN=[],CLOSED=new Uint8Array(MW*MH);
+    const gScore=new Float32Array(MW*MH).fill(1e9);
+    const from=new Int16Array(MW*MH).fill(-1);
+    const key=(x,y)=>y*MW+x;
+    const h=(x,y)=>Math.abs(x-gx)+Math.abs(y-gy);
+    gScore[key(sx,sy)]=0;
+    OPEN.push({x:sx,y:sy,f:h(sx,sy)});
+    let steps=0;
+    while(OPEN.length&&steps++<(maxSteps||200)){
+        // find lowest f
+        let best=0;for(let i=1;i<OPEN.length;i++)if(OPEN[i].f<OPEN[best].f)best=i;
+        const cur=OPEN.splice(best,1)[0];
+        const ck=key(cur.x,cur.y);
+        if(cur.x===gx&&cur.y===gy){
+            // reconstruct — return first step direction
+            let k=ck;
+            while(from[k]!==-1&&from[k]!==key(sx,sy))k=from[k];
+            if(from[k]===-1)return null;
+            return{x:(k%MW)+.5,y:((k/MW)|0)+.5};
+        }
+        CLOSED[ck]=1;
+        for(const[dx,dy]of[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){
+            const nx=cur.x+dx,ny=cur.y+dy;
+            if(nx<0||nx>=MW||ny<0||ny>=MH)continue;
+            const nk=key(nx,ny);
+            if(!NAV[nk]||CLOSED[nk])continue;
+            // diagonal: block if either adjacent cardinal is wall (no corner-cutting)
+            if(dx&&dy&&(!NAV[key(cur.x+dx,cur.y)]||!NAV[key(cur.x,cur.y+dy)]))continue;
+            const ng=gScore[ck]+(dx&&dy?1.41:1);
+            if(ng<gScore[nk]){
+                gScore[nk]=ng;from[nk]=ck;
+                const nf=ng+h(nx,ny);
+                // check if already in OPEN
+                let found=false;for(const o of OPEN)if(o.x===nx&&o.y===ny){o.f=nf;found=true;break}
+                if(!found)OPEN.push({x:nx,y:ny,f:nf});
+            }
+        }
+    }
+    return null; // no path
+}
+
+// Enemy projectiles (green caco balls, HK green bolts)
+const EPROJ=[];  // {x,y,z,dx,dy,life,dmg,col:[r,g,b],sz}
+
+// ═══ WEAPONS ═══
+// 0=pistol  1=shotgun  2=plasma
+const GUNS=[
+{name:'PISTOL', cd:6, ammoUse:1, flash:'#ff8',flashR:16,
+ draw(g){g.fillStyle='#444';g.fillRect(50,30,20,60);g.fillStyle='#555';g.fillRect(52,30,8,60);
+  g.fillStyle='#333';g.fillRect(44,90,32,50);g.fillStyle='#222';g.fillRect(46,92,28,46);
+  g.fillStyle='#555';g.fillRect(56,88,8,10);g.fillStyle='#666';g.fillRect(56,26,8,6)}},
+{name:'SHOTGUN', cd:14, ammoUse:1, flash:'#fc0',flashR:28,
+ draw(g){g.fillStyle='#3c3c3c';g.fillRect(46,0,28,85);g.fillStyle='#505050';g.fillRect(48,0,9,85);
+  g.fillStyle='#7a3810';g.fillRect(34,42,52,24);g.fillStyle='#323232';g.fillRect(28,66,64,50);
+  g.fillStyle='#555';g.fillRect(58,88,6,10);g.fillStyle='#7a3810';g.fillRect(32,110,56,40);
+  g.fillStyle='#666';g.fillRect(56,0,8,5)}},
+{name:'PLASMA', cd:3, ammoUse:2, flash:'#4cf',flashR:22,
+ draw(g){g.fillStyle='#2a3a4a';g.fillRect(40,10,40,70);g.fillStyle='#3a4a5a';g.fillRect(42,12,16,66);
+  g.fillStyle='#1a2a3a';g.fillRect(40,10,4,70);g.fillStyle='#0af';g.fillRect(52,4,16,10);
+  g.fillStyle='#08d';g.fillRect(54,6,12,6);
+  g.fillStyle='#2a2a2a';g.fillRect(34,80,52,50);g.fillStyle='#3a3a3a';g.fillRect(36,82,18,46);
+  g.fillStyle='#555';g.fillRect(56,94,8,10);
+  g.fillStyle='#2a3a4a';g.fillRect(30,124,60,26);g.fillStyle='#3a4a5a';g.fillRect(32,126,20,22)}},
+{name:'LASER', cd:1, ammoUse:0, flash:'#4af',flashR:12,
+ draw(g){
+  // Sci-fi laser rifle with glowing barrel
+  g.fillStyle='#1a1a2a';g.fillRect(38,5,44,65);g.fillStyle='#2a2a3a';g.fillRect(40,7,18,61);
+  // Barrel — glowing blue core
+  g.fillStyle='#06a';g.fillRect(54,0,12,50);g.fillStyle='#0af';g.fillRect(56,0,8,50);
+  g.fillStyle='#4df';g.fillRect(58,0,4,50);
+  // Emitter tip
+  g.fillStyle='#fff';g.fillRect(56,0,8,4);g.fillStyle='#8ef';g.fillRect(55,4,10,3);
+  // Body
+  g.fillStyle='#1a1a2a';g.fillRect(32,70,56,50);g.fillStyle='#2a2a3a';g.fillRect(34,72,20,46);
+  // Trigger
+  g.fillStyle='#555';g.fillRect(56,86,6,10);
+  // Stock
+  g.fillStyle='#1a1a2a';g.fillRect(28,116,64,34);g.fillStyle='#2a2a3a';g.fillRect(30,118,18,30);
+  // Energy cell glow
+  g.fillStyle='#04a';g.fillRect(68,76,14,20);g.fillStyle='#08f';g.fillRect(70,78,10,16);
+  g.fillStyle='#4cf';g.fillRect(72,80,6,12)}}
+];
+let curGun=1;
+const gunCanvases=GUNS.map(w=>{const c=document.createElement('canvas');c.width=120;c.height=150;w.draw(c.getContext('2d'));return c});
+
+// ═══ PROJECTILES (plasma bolts) ═══
+const PROJ=[];  // {x,y,dx,dy,life,dmg}
+
+// ═══ HIT MARKERS ═══
+const HITS=[];  // {x,y,z,t} — world position + timer
+const DECALS=[]; // {x,y,z,t} — bullet holes, fade over time
+
+// ═══ STATE ═══
+const P={x:16.5,y:11.5,a:0,pitch:0,z:0,vz:0,grounded:true,hp:100,
+    ammo:[80,24,120,999], // [pistol, shotgun, plasma, laser(infinite)]
+    laserOn:false,laserDist:0,laserHit:false,
+    kills:0,bob:0,sT:0,dT:0,walk:false,vx:0,vy:0};
+// [x, y, type]  0=imp 1=zombie 2=cacodemon 3=pinky
+const E_SPAWNS=[
+    [6.5,11.5,1],[26.5,11.5,0],               // street ambush
+    [5.5,5.5,1],[7.5,7.5,0],                  // Building A interior
+    [16.5,5.5,1],[20.5,7.5,0],[26.5,5.5,3],   // Building B interior
+    [6.5,17.5,0],[9.5,16.5,2],                // park
+    [26.5,17.5,1],[25.5,15.5,3],              // parking lot
+    [10.5,24.5,2],[11.5,22.5,0],              // courtyard
+    [16.5,23.5,1],[18.5,25.5,0],              // Building C
+    [4.5,25.5,3],                              // Building D
+    [15.5,29.5,1],[8.5,28.5,0],               // south street
+];
+// Filter: only spawn if cell is open, not a wall, and >4 units from player
+const E=E_SPAWNS.filter(([x,y])=>{
+    const mx=x|0,my=y|0;
+    if(mx<0||mx>=MW||my<0||my>=MH||MAP[my][mx]>0)return false;
+    const dx=x-2.5,dy=y-2.5;return dx*dx+dy*dy>16; // >4 units from spawn
+}).map(([x,y,t])=>{const et=ETYPES[t];return{
+    x,y,type:t,hp:et.hp,maxHp:et.hp,alive:true,atkT:0,alertT:0,deathT:0,hitT:0,shootAnim:0,
+    facing:Math.random()*Math.PI*2,
+    flyZ:0,flyTarget:0,flyChangeCd:0, // flying enemies: current Z offset, target, cooldown
+    // ═══ ADVANCED AI STATE ═══
+    state:'idle',          // current behavior state
+    prevState:'idle',      // for state transition logic
+    stateTimer:0,          // time in current state
+    // Stagger/falter system (Doom 2016 style)
+    falterMeter:0,         // damage accumulator — stagger when full
+    falterDecay:0,         // decay timer — meter decays if not hit recently
+    staggerTimer:0,        // >0 = currently staggered (can't act)
+    staggerCooldown:0,     // immunity window after stagger
+    // Morale system (Halo style)
+    morale:0.7,            // 0-1 scale. Grunts (zombies) start cautious, elites (pinkies) start bold
+    moraleBase:t===3?0.9:t===2?0.8:t===0?0.7:0.5,  // pinky=brave, caco=bold, imp=normal, zombie=cowardly
+    panicTimer:0,          // >0 = panicking (flee wildly)
+    // Movement variety
+    strafeDir:Math.random()>.5?1:-1,
+    strafeCd:30+Math.random()*40,
+    dodgeCd:0,             // cooldown for dodge/sidestep
+    vx:0,vy:0,             // velocity (impulse-based movement for smooth dodge/knockback)
+    circleAngle:Math.random()*Math.PI*2,  // for circle-strafing
+    repositionTarget:null, // {x,y} for reposition behavior
+    repositionTimer:0,
+    // Decision-making
+    decisionCd:0,          // weighted random choice cooldown
+    lastDecision:'',       // what we picked last
+    // Charge state (Pinky)
+    chargeBuildup:0,       // windup before charge
+    charging:false,        // currently in charge
+    chargeDir:0,           // locked angle during charge
+    chargeTimer:0,
+    // Pain tracking
+    painAccum:0,           // accumulated recent pain
+    painDecay:0,           // decay for pain accumulator
+    flinchTimer:0,         // brief flinch (doesn't interrupt, visual only)
+    // Taunt/roar
+    tauntCd:0,             // cooldown between taunts
+    tauntTimer:0,          // >0 = currently taunting (brief pause + animation)
+    // Peek-a-boo (Zombie)
+    peekState:'hidden',    // 'hidden','peeking','shooting','ducking'
+    peekTimer:0,
+    coverDir:0,            // direction to nearest cover
+    // Group coordination
+    attackToken:false,     // does this enemy have permission to attack?
+    tokenTimer:0,          // how long we've held the token
+    // Last known player position (for hunting)
+    lastPx:x, lastPy:y,
+    // Wander
+    wanderX:x, wanderY:y, wanderT:0,
+    // Path
+    pathT:0, pathTarget:null,
+}});
+
+// ═══ INPUT ═══
+const K={};let mdx=0,mdy=0,locked=false,showMap=true,firing=false;
+onkeydown=e=>{K[e.code]=true;if(e.code==='Space'){e.preventDefault();if(P.grounded){P.vz=.09;P.grounded=false}}if(e.code==='KeyM')showMap=!showMap;
+if(e.code==='Digit1')curGun=0;if(e.code==='Digit2')curGun=1;if(e.code==='Digit3')curGun=2;if(e.code==='Digit4')curGun=3};
+document.addEventListener('wheel',e=>{curGun=(curGun+(e.deltaY>0?1:-1)+4)%4});
+onkeyup=e=>{K[e.code]=false};
+document.addEventListener('mousemove',e=>{if(locked){mdx+=e.movementX;mdy+=e.movementY}});
+document.addEventListener('mousedown',e=>{if(e.button===0&&locked){if(curGun>=2)firing=true;else shoot()}});
+document.addEventListener('mouseup',e=>{if(e.button===0)firing=false});
+document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===cv);
+document.getElementById('overlay').onclick=()=>{document.getElementById('overlay').style.display='none';cv.requestPointerLock()};
+cv.onclick=()=>{if(!locked)cv.requestPointerLock()};
+
+// ═══ HELPERS ═══
+function solid(mx,my){return mx<0||mx>=MW||my<0||my>=MH||MAP[my][mx]>0}
+function canMove(nx,ny){const r=.25;if(solid((nx+r)|0,(ny+r)|0)||solid((nx-r)|0,(ny+r)|0)||solid((nx+r)|0,(ny-r)|0)||solid((nx-r)|0,(ny-r)|0)||solid(nx|0,ny|0))return false;
+// Decor collision (lamps, barrels = circle colliders)
+for(const dc of DECORS){if(dc.type!=='lamp'&&dc.type!=='barrel')continue;
+const cr=dc.type==='lamp'?.2:.3; // lamp thinner, barrel wider
+const dx4=nx-dc.x,dy4=ny-dc.y;if(dx4*dx4+dy4*dy4<(r+cr)*(r+cr))return false}
+return cellFloor(nx|0,ny|0)-cellFloor(P.x|0,P.y|0)<=.35}
+// 5=S fence,7=N fence,8=E fence,9=W fence,10=SE corner,11=SW corner,12=NE corner,13=NW corner
+function isFence(v){return v>=5&&v<=13&&v!==6}
+function wallBlock(mx,my){return mx<0||mx>=MW||my<0||my>=MH||(MAP[my][mx]>0&&!isFence(MAP[my][mx]))} // fences don't block LOS
+function hasLOS(x0,y0,x1,y1){const dx=x1-x0,dy=y1-y0,n=Math.ceil(Math.sqrt(dx*dx+dy*dy)/.1);for(let i=1;i<n;i++){const t=i/n;if(wallBlock((x0+dx*t)|0,(y0+dy*t)|0))return false}return true}
+function hitEnemy(e,dmg){
+    e.hp-=dmg;e.hitT=8;
+    HITS.push({x:e.x,y:e.y,z:cellFloor(e.x|0,e.y|0)+.5,t:12});
+    // ── Falter/Stagger system (Doom 2016) ──
+    // Burst damage fills the falter meter. Slow chip damage decays.
+    if(e.staggerCooldown<=0){
+        e.falterMeter+=dmg;
+        e.falterDecay=30; // reset decay timer on each hit
+        const threshold=e.maxHp*0.35; // stagger at 35% of max HP in burst damage
+        if(e.falterMeter>=threshold){
+            e.staggerTimer=25+Math.random()*10; // staggered for ~25 ticks
+            e.falterMeter=0;
+            e.staggerCooldown=80; // can't stagger again for 80 ticks
+            e.charging=false; // interrupt charges
+            e.tauntTimer=0;   // interrupt taunts
+        }
+    }
+    // ── Pain accumulation for flinch ──
+    e.painAccum+=dmg;
+    e.painDecay=15;
+    if(e.painAccum>15){e.flinchTimer=4;e.painAccum=0} // brief visual flinch
+    // ── Morale hit ──
+    e.morale=Math.max(0,e.morale-dmg/(e.maxHp*2));
+    // ── Knockback on heavy hits — velocity impulse ──
+    if(dmg>=15){
+        const kd=Math.sqrt((e.x-P.x)**2+(e.y-P.y)**2);
+        if(kd>.1){
+            const kbStr=Math.min(.12,dmg/250);
+            e.vx+=(e.x-P.x)/kd*kbStr;
+            e.vy+=(e.y-P.y)/kd*kbStr;
+        }
+    }
+    if(e.hp<=0&&e.alive){
+        e.alive=false;e.deathT=60;P.kills++;
+        // ── Morale shock to nearby enemies (Halo leader-death) ──
+        for(const o of E){if(!o.alive||o===e)continue;
+            const md=Math.sqrt((o.x-e.x)**2+(o.y-e.y)**2);
+            if(md<6){
+                const shock=0.15*(1-md/6); // closer = bigger shock
+                o.morale=Math.max(0,o.morale-shock);
+                // Pinkies dying cause extra fear (they're the "elites")
+                if(e.type===3)o.morale=Math.max(0,o.morale-0.15);
+            }
+        }
+    }
+}
+function hitscan(spread,dmg,maxDist){
+    let cl=null,md=1/0;
+    const ez=P.z+EYE;
+    // Vertical aim: pitch maps to world-space angle
+    // pitch>0 = looking down, pitch<0 = looking up (screen coords)
+    const pitchAngle=P.pitch/(H*.55); // normalize to ~±1
+    for(const e of E){if(!e.alive)continue;
+        const dx=e.x-P.x,dy=e.y-P.y,d=Math.sqrt(dx*dx+dy*dy);
+        if(d>maxDist)continue;
+        let a=Math.atan2(dy,dx)-P.a+spread;
+        while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;
+        const hCone=d<3?.28:.13;
+        if(Math.abs(a)>hCone)continue;
+        // Vertical check: where does our aim hit at this distance?
+        const eF=cellFloor(e.x|0,e.y|0)+e.flyZ;
+        const eBot=eF, eTop=eF+1; // enemy is ~1 unit tall
+        const aimZ=ez+pitchAngle*d; // aim Z at enemy distance
+        const vMargin=.4+d*.06; // some forgiveness, less at close range
+        if(aimZ<eBot-vMargin||aimZ>eTop+vMargin)continue;
+        if(d<md&&hasLOS(P.x,P.y,e.x,e.y)){md=d;cl=e}}
+    return cl?{e:cl,d:md}:null;
+}
+function shoot(){
+    const w=GUNS[curGun];
+    if(P.ammo[curGun]<w.ammoUse||P.sT>0)return;
+    P.ammo[curGun]-=w.ammoUse;P.sT=w.cd;
+
+    // Helper: find wall hit point along ray for decal placement
+    function wallHitPoint(spread){
+        const ang=P.a+spread,rx=Math.cos(ang),ry=Math.sin(ang);
+        let mx3=P.x|0,my3=P.y|0;
+        const ddx3=Math.abs(1/rx)||1e30,ddy3=Math.abs(1/ry)||1e30;
+        let sx3,sy3,sdx3,sdy3;
+        if(rx<0){sx3=-1;sdx3=(P.x-mx3)*ddx3}else{sx3=1;sdx3=(mx3+1-P.x)*ddx3}
+        if(ry<0){sy3=-1;sdy3=(P.y-my3)*ddy3}else{sy3=1;sdy3=(my3+1-P.y)*ddy3}
+        for(let i=0;i<30;i++){let sd;
+            if(sdx3<sdy3){sdx3+=ddx3;mx3+=sx3;sd=0}else{sdy3+=ddy3;my3+=sy3;sd=1}
+            if(mx3<0||mx3>=MW||my3<0||my3>=MH)break;
+            if(MAP[my3][mx3]>0&&!isFence(MAP[my3][mx3])){
+                const d=sd===0?(mx3-P.x+(1-sx3)/2)/rx:(my3-P.y+(1-sy3)/2)/ry;
+                const hx=P.x+rx*d,hy=P.y+ry*d;
+                const bz=P.z+EYE+(P.pitch/(H*.55))*d;
+                const fl2=cellFloor(mx3,my3),cl2=sec(mx3,my3).cH;
+                return{x:hx,y:hy,z:Math.max(fl2+.05,Math.min(cl2-.05,bz)),d};
+            }}return null}
+
+    if(curGun===0){
+        const h=hitscan(0,0,16);
+        if(h)hitEnemy(h.e,35);
+        {const wp=wallHitPoint(0);if(wp&&(!h||wp.d<h.d)&&DECALS.length<50)DECALS.push({x:wp.x,y:wp.y,z:wp.z,t:300})}
+    }else if(curGun===1){
+        for(let p=0;p<7;p++){
+            const sp=(Math.random()-.5)*.22;
+            const h=hitscan(sp,0,12);
+            if(h){
+                const falloff=Math.max(.2,1-h.d/12);
+                hitEnemy(h.e,Math.round(18*falloff));
+            }
+            {const wp=wallHitPoint(sp);if(wp&&(!h||wp.d<h.d)&&DECALS.length<50)
+                DECALS.push({x:wp.x,y:wp.y,z:wp.z+(Math.random()-.5)*.4,t:300})}
+        }
+    }else if(curGun===2){
+        // PLASMA — single bolt, fast auto-fire when held
+        const sp=(Math.random()-.5)*.06;
+        const ang=P.a+sp;
+        const pitchAng=P.pitch/(H*.55);
+        PROJ.push({
+            x:P.x+Math.cos(ang)*.5,y:P.y+Math.sin(ang)*.5,
+            z:P.z+EYE-.1,
+            dx:Math.cos(ang)*.2,dy:Math.sin(ang)*.2,
+            dz:pitchAng*.2,
+            life:50,dmg:28
+        });
+    }else{
+        // LASER — trace virtual projectile step by step
+        const rdx2=Math.cos(P.a),rdy2=Math.sin(P.a);
+        const pitchSlope=P.pitch/(H*.55);
+        const eyeZ3=P.z+EYE;
+        const stepSize=.15; // trace resolution
+        let lx=P.x,ly=P.y,lz=eyeZ3;
+        let hitDist=FAR,hitType=0; // 0=none 1=wall 2=floor 3=ceil 4=enemy
+        let hitEnemy2=null;
+        for(let s=0;s<200;s++){
+            lx+=rdx2*stepSize;ly+=rdy2*stepSize;lz+=pitchSlope*stepSize;
+            const d=s*stepSize+stepSize;
+            if(d>FAR)break;
+            const mx2=lx|0,my2=ly|0;
+            // Out of bounds
+            if(mx2<0||mx2>=MW||my2<0||my2>=MH)break;
+            // Wall collision
+            if(MAP[my2][mx2]>0&&!isFence(MAP[my2][mx2])){hitDist=d;hitType=1;break}
+            // Floor collision
+            const fl=cellFloor(mx2,my2);
+            if(lz<fl){hitDist=d;hitType=2;break}
+            // Ceiling collision (only indoors)
+            const sc=sec(mx2,my2);
+            if(lz>sc.cH&&!sc.sky){hitDist=d;hitType=3;break}
+            // Sky — beam escapes
+            if(lz>sc.cH&&sc.sky)continue;
+            // Enemy collision
+            for(const e of E){if(!e.alive)continue;
+                const ex=e.x-lx,ey=e.y-ly;
+                const efl=cellFloor(e.x|0,e.y|0)+e.flyZ;
+                if(ex*ex+ey*ey<.35&&lz>efl&&lz<efl+1.2){
+                    hitDist=d;hitType=4;hitEnemy2=e;break}}
+            if(hitType)break;
+        }
+        if(hitEnemy2)hitEnemy(hitEnemy2,3);
+        P.laserOn=true;
+        // Laser burn trail — fixed point every few frames, rendered as polyline
+        if(hitType>0&&hitType<4){
+            if(!P._laserTrail)P._laserTrail=[];
+            const tr=P._laserTrail;
+            const last=tr.length?tr[tr.length-1]:null;
+            // Use same Z as laser trace hit point, clamped to wall surface
+            const tmx=lx|0,tmy=ly|0;
+            const tfl=cellFloor(tmx,tmy),tcl=sec(tmx,tmy).cH;
+            // Only place decal if hit point is on a surface (not in air)
+            if(lz>=tfl-.1&&lz<=tcl+.1){
+            const clz=Math.max(tfl+.02,Math.min(tcl-.02,lz));
+            if(!last||Math.abs(lx-last.x)>.03||Math.abs(ly-last.y)>.03||Math.abs(clz-last.z)>.03){
+                tr.push({x:lx,y:ly,z:clz});
+                if(tr.length>500)tr.shift();
+            }
+            } // end surface check
+        };
+        P.laserDist=hitDist;
+        P.laserHit=hitType>0;
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ADVANCED AI SYSTEM — Inspired by Doom 2016, F.E.A.R., Halo
+// Layers: AI Director -> Attack Tokens -> Morale -> State Machine
+//         -> Weighted Decisions -> Per-type Behaviors
+// ═══════════════════════════════════════════════════════════════
+
+const ok=(x,y)=>x>.4&&x<MW-.4&&y>.4&&y<MH-.4&&!MAP[y|0][x|0];
+function tryMove(e,tx,ty,spd){
+    const dx2=tx-e.x,dy2=ty-e.y,d2=Math.sqrt(dx2*dx2+dy2*dy2);
+    if(d2<.01)return false;
+    // Only update facing from movement if not shooting/taunting (those face player)
+    if(e.shootAnim<=0&&e.state!=='taunt'&&e.state!=='melee')e.facing=Math.atan2(dy2,dx2);
+    const mx=dx2/d2*spd,my=dy2/d2*spd;
+    if(ok(e.x+mx,e.y+my)){e.x+=mx;e.y+=my;return true}
+    else if(ok(e.x+mx,e.y)){e.x+=mx;return true}
+    else if(ok(e.x,e.y+my)){e.y+=my;return true}
+    return false; // blocked
+}
+
+// -- AI DIRECTOR (Doom 2016 style) --
+// Controls global pacing: attack tokens, pressure tracking, stagger cascade prevention
+const DIRECTOR={
+    maxAttackTokens:3,  // max enemies actively attacking at once
+    pressure:0,         // 0-1 intensity tracker
+    pressureDecay:.003, // decay per tick
+    lastStaggerT:0,     // prevent stagger cascade
+    tick(dt){
+        // Track pressure from active combat
+        const aliveEnemies=E.filter(e=>e.alive);
+        const attackingCount=aliveEnemies.filter(e=>e.attackToken).length;
+        const recentDmg=P.dT>0?0.05:0;
+        this.pressure=Math.min(1,Math.max(0,this.pressure+recentDmg-this.pressureDecay*dt));
+        // Adjust max tokens based on pressure (more enemies = more aggressive when pressure low)
+        this.maxAttackTokens=this.pressure<0.3?4:this.pressure<0.6?3:2;
+        if(this.lastStaggerT>0)this.lastStaggerT-=dt;
+        // -- Distribute attack tokens (F.E.A.R. style) --
+        // Only N enemies get to actively attack; others support (strafe/reposition/taunt)
+        let tokenCount=0;
+        for(const e of aliveEnemies){
+            if(e.attackToken){
+                tokenCount++;
+                e.tokenTimer-=dt;
+                // Release token after holding it for a while (rotate attackers)
+                if(e.tokenTimer<=0){e.attackToken=false;e.tokenTimer=0}
+            }
+        }
+        // Grant tokens to enemies that want to attack but don't have one
+        if(tokenCount<this.maxAttackTokens){
+            // Prioritize: closest enemies with LOS, not staggered
+            const candidates=aliveEnemies.filter(e=>!e.attackToken&&e.alertT>0&&e.staggerTimer<=0)
+                .sort((a,b)=>{
+                    const da=(a.x-P.x)**2+(a.y-P.y)**2;
+                    const db=(b.x-P.x)**2+(b.y-P.y)**2;
+                    return da-db;
+                });
+            for(const c of candidates){
+                if(tokenCount>=this.maxAttackTokens)break;
+                c.attackToken=true;
+                c.tokenTimer=60+Math.random()*80; // hold token for 60-140 ticks
+                tokenCount++;
+            }
+        }
+    },
+    canStagger(){
+        if(this.lastStaggerT>0)return false; // prevent cascade
+        this.lastStaggerT=15; // minimum gap between staggers
+        return true;
+    }
+};
+
+// -- MORALE SYSTEM (Halo style) --
+function updateMorale(e,dt){
+    const aliveAllies=E.filter(o=>o!==e&&o.alive);
+    const nearbyAllies=aliveAllies.filter(o=>(o.x-e.x)**2+(o.y-e.y)**2<25); // within 5 units
+    const nearbyPinky=nearbyAllies.some(o=>o.type===3); // pinky = leader
+    // Morale recovery toward base, modified by context
+    let target=e.moraleBase;
+    target+=nearbyAllies.length*0.05;           // +0.05 per nearby ally
+    if(nearbyPinky)target+=0.15;                // pinky leadership bonus
+    target-=(1-e.hp/e.maxHp)*0.3;              // wounded = less brave
+    const aliveCount=aliveAllies.length+1;
+    if(aliveCount<=2)target-=0.15;              // few allies left
+    target=Math.max(0,Math.min(1,target));
+    // Drift toward target
+    e.morale+=(target-e.morale)*0.005*dt;
+    e.morale=Math.max(0,Math.min(1,e.morale));
+}
+
+// -- WEIGHTED RANDOM DECISION (adds unpredictability without chaos) --
+// Each option has a weight; we pick probabilistically.
+// Cooldowns prevent the same choice twice in a row.
+function weightedChoice(options){
+    // options: [{name, weight}, ...]
+    const total=options.reduce((s,o)=>s+o.weight,0);
+    if(total<=0)return options[0]?.name||'idle';
+    let r=Math.random()*total;
+    for(const o of options){r-=o.weight;if(r<=0)return o.name}
+    return options[options.length-1].name;
+}
+
+// -- FIND COVER DIRECTION -- scan 8 directions for nearby walls
+function findCoverDir(e){
+    const dirs=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
+    let bestDir=null,bestScore=-1;
+    for(const[ddx,ddy]of dirs){
+        // Check if moving this direction puts a wall between us and player
+        const tx=e.x+ddx*1.5,ty=e.y+ddy*1.5;
+        if(!ok(tx,ty))continue;
+        // Score: does this position break LOS to player?
+        const losFromNew=hasLOS(tx,ty,P.x,P.y);
+        const score=losFromNew?0.3:1.0; // prefer positions that break LOS
+        if(score>bestScore){bestScore=score;bestDir={x:ddx,y:ddy}}
+    }
+    return bestDir;
+}
+
+// -- FIRE PROJECTILE helper --
+function enemyShoot(e,et){
+    const dx=e.x-P.x,dy=e.y-P.y,d=Math.sqrt(dx*dx+dy*dy);
+    const ang=Math.atan2(-dy,-dx)+(Math.random()-.5)*.12;
+    const pz=cellFloor(e.x|0,e.y|0)+.45+e.flyZ;
+    EPROJ.push({x:e.x,y:e.y,z:pz,dx:Math.cos(ang)*et.projSpd,dy:Math.sin(ang)*et.projSpd,
+        life:et.ai==='caco'?70:45,dmg:et.projDmg,col:et.projCol,sz:et.projSz,splash:et.splash||0});
+    e.atkT=et.shootCd;e.shootAnim=25;
+}
+
+// -- ZOMBIE HITSCAN helper --
+function zombieHitscan(e,et,d,dx,dy){
+    e.atkT=et.shootCd;e.shootAnim=25;
+    const mz=cellFloor(e.x|0,e.y|0)+.45;
+    HITS.push({x:e.x,y:e.y,z:mz,t:5,big:false,col:[255,200,50]});
+    for(let p=0;p<et.hitscanPellets;p++){
+        const hitChance=d<4?.85:d<8?.6:.35;
+        if(Math.random()<hitChance){
+            const falloff=Math.max(.25,1-d/et.sight);
+            P.hp=Math.max(0,P.hp-Math.round(et.hitscanDmg*falloff));
+            P.dT=15;
+        }
+    }
+}
+
+// ═══ UPDATE ═══
+function update(dt){
+P.a+=mdx*.0022;P.pitch=Math.max(-500,Math.min(500,P.pitch-mdy*1.0));mdx=0;mdy=0;const sn=Math.sin(P.a),cs=Math.cos(P.a);let mv=false;
+// Build wish direction (normalized)
+let wx=0,wy=0;
+if(K.KeyW||K.ArrowUp){wx+=cs;wy+=sn}
+if(K.KeyS||K.ArrowDown){wx-=cs;wy-=sn}
+if(K.KeyA){wx+=sn;wy-=cs}
+if(K.KeyD){wx-=sn;wy+=cs}
+const wl=Math.sqrt(wx*wx+wy*wy);
+if(wl>.001){wx/=wl;wy/=wl}
+// Acceleration-based movement with inertia
+const maxSpd=K.ShiftLeft||K.ShiftRight?.095:.05;
+const accel=P.grounded?.012:.003; // ground accel vs air control
+if(wl>.001){
+    // Accelerate toward wish direction (source-engine style)
+    P.vx+=wx*accel*dt;P.vy+=wy*accel*dt;
+    mv=true;
+}
+// Friction (ground only, air preserves momentum)
+if(P.grounded){
+    const fric=.88; // per-frame friction
+    P.vx*=Math.pow(fric,dt);P.vy*=Math.pow(fric,dt);
+}else{
+    P.vx*=Math.pow(.98,dt);P.vy*=Math.pow(.98,dt); // very light air drag
+}
+// Clamp to max speed
+const curSpd=Math.sqrt(P.vx*P.vx+P.vy*P.vy);
+if(curSpd>maxSpd){P.vx*=maxSpd/curSpd;P.vy*=maxSpd/curSpd}
+// Apply velocity with collision
+if(Math.abs(P.vx)>.0001||Math.abs(P.vy)>.0001){
+    const sx2=P.vx*dt,sy2=P.vy*dt;
+    if(canMove(P.x+sx2,P.y+sy2)){P.x+=sx2;P.y+=sy2}
+    else if(canMove(P.x+sx2,P.y)){P.x+=sx2;P.vy*=.5}
+    else if(canMove(P.x,P.y+sy2)){P.y+=sy2;P.vx*=.5}
+    else{P.vx*=-.3;P.vy*=-.3} // bounce off wall slightly
+}
+if(K.ArrowLeft)P.a-=.04*dt;if(K.ArrowRight)P.a+=.04*dt;
+P.walk=mv;if(mv)P.bob+=.12*dt;
+if(P.sT>0)P.sT=Math.max(0,P.sT-dt);if(P.dT>0)P.dT=Math.max(0,P.dT-dt);
+// auto-fire for plasma and laser
+if(firing&&P.sT<=0&&curGun>=2)shoot();
+if(!firing||curGun!==3){P.laserOn=false;
+    // Freeze trail into decal when laser stops
+    if(P._laserTrail&&P._laserTrail.length>1){
+        if(DECALS.length<50)DECALS.push({pts:[...P._laserTrail],t:500,laser:true});
+        P._laserTrail=null;
+    }
+}
+// projectiles
+function explodeProj(p){
+    HITS.push({x:p.x,y:p.y,z:p.z,t:15,big:true,col:[50,140,255]});
+    // Scorch mark decal (larger, longer lasting)
+    if(DECALS.length<50)DECALS.push({x:p.x,y:p.y,z:p.z,t:500,big:true});
+    // splash damage to nearby enemies
+    for(const e of E){if(!e.alive)continue;
+        const ex=e.x-p.x,ey=e.y-p.y,d2=ex*ex+ey*ey;
+        if(d2<1.5){const falloff=Math.max(.3,1-Math.sqrt(d2)/1.2);hitEnemy(e,Math.round(p.dmg*falloff))}}
+}
+for(let i=PROJ.length-1;i>=0;i--){
+    const p=PROJ[i];
+    const prevFloor=cellFloor(p.x|0,p.y|0);
+    p.x+=p.dx*dt;p.y+=p.dy*dt;if(p.dz)p.z+=p.dz*dt;p.life-=dt;
+    const curFloor=cellFloor(p.x|0,p.y|0);
+    // wall collision
+    if(solid(p.x|0,p.y|0)){explodeProj(p);PROJ.splice(i,1);continue}
+    // height collision: projectile z vs floor at new position
+    if(curFloor>p.z||sec(p.x|0,p.y|0).cH<p.z){explodeProj(p);PROJ.splice(i,1);continue}
+    // floor height change > threshold = step wall hit
+    if(Math.abs(curFloor-prevFloor)>.15&&curFloor>prevFloor){explodeProj(p);PROJ.splice(i,1);continue}
+    if(p.life<=0){PROJ.splice(i,1);continue}
+    // enemy collision
+    let hit2=false;
+    for(const e of E){if(!e.alive)continue;
+        const ex=e.x-p.x,ey=e.y-p.y;
+        if(ex*ex+ey*ey<.25){explodeProj(p);PROJ.splice(i,1);hit2=true;break}}
+    if(hit2)continue;
+}
+// hit markers
+for(let i=HITS.length-1;i>=0;i--){HITS[i].t-=dt;if(HITS[i].t<=0)HITS.splice(i,1)}
+for(let i=DECALS.length-1;i>=0;i--){DECALS[i].t-=dt;if(DECALS[i].t<=0)DECALS.splice(i,1)}
+// Cap arrays to prevent memory leak
+if(HITS.length>50)HITS.splice(0,HITS.length-50);
+if(EPROJ.length>30)EPROJ.splice(0,EPROJ.length-30);
+if(PROJ.length>20)PROJ.splice(0,PROJ.length-20);
+// enemy hit flash
+for(const e of E){if(e.hitT>0)e.hitT=Math.max(0,e.hitT-dt);if(e.shootAnim>0)e.shootAnim=Math.max(0,e.shootAnim-dt)}
+// no lift on urban map
+// player z: jump physics + floor following
+const tz=cellFloor(P.x|0,P.y|0);
+if(!P.grounded){
+    // In air: apply gravity, air control reduced
+    P.vz-=.006*dt; // gravity
+    P.z+=P.vz*dt;
+    // Land check
+    if(P.z<=tz){
+        P.z=tz;P.grounded=true;
+        // Bunny hop: if space held at landing, immediately jump again (slightly weaker)
+        if(K.Space){P.vz=.085;P.grounded=false}
+        else P.vz=0;
+    }
+    // Ceiling bonk
+    const ceilH=sec(P.x|0,P.y|0).cH;
+    if(P.z+1>ceilH){P.z=ceilH-1;P.vz=Math.min(0,P.vz)}
+}else{
+    // On ground: snap to floor
+    P.z+=(tz-P.z)*Math.min(1,.28*dt);
+    if(Math.abs(P.z-tz)<.01)P.z=tz;
+}
+// enemy projectiles update
+function eprojExplode(p){
+    // splash explosion
+    const isSplash=p.splash>0;
+    HITS.push({x:p.x,y:p.y,z:p.z,t:isSplash?20:10,big:isSplash,
+               col:isSplash?[40,255,80]:p.col});
+    if(isSplash){
+        // damage player if nearby
+        const pd2=(P.x-p.x)**2+(P.y-p.y)**2;
+        if(pd2<p.splash*p.splash){
+            const pd=Math.sqrt(pd2),falloff=Math.max(.3,1-pd/p.splash);
+            P.hp=Math.max(0,P.hp-Math.round(p.dmg*1.5*falloff));P.dT=30;
+            // KNOCKBACK impulse from explosion
+            if(pd>.01){
+                const kbStr=.3*falloff;
+                P.vx+=(P.x-p.x)/pd*kbStr;P.vy+=(P.y-p.y)/pd*kbStr;
+            }
+        }
+        // spawn ring of secondary explosion particles
+        for(let a=0;a<6;a++){
+            const ang2=a/6*Math.PI*2;
+            HITS.push({x:p.x+Math.cos(ang2)*.4,y:p.y+Math.sin(ang2)*.4,z:p.z+(Math.random()-.5)*.3,
+                       t:12+Math.random()*8,big:false,col:[80,255,50]});
+        }
+    }
+}
+for(let i=EPROJ.length-1;i>=0;i--){
+    const p=EPROJ[i];p.x+=p.dx*dt;p.y+=p.dy*dt;p.life-=dt;
+    if(solid(p.x|0,p.y|0)||p.life<=0){eprojExplode(p);EPROJ.splice(i,1);continue}
+    // proximity for splash projectiles (explode near player)
+    const px2=P.x-p.x,py2=P.y-p.y,pd2=px2*px2+py2*py2;
+    if(p.splash>0&&pd2<.6){eprojExplode(p);EPROJ.splice(i,1);continue}
+    // direct hit
+    if(pd2<.25){P.hp=Math.max(0,P.hp-p.dmg);P.dT=25;
+        HITS.push({x:p.x,y:p.y,z:p.z,t:8,big:false,col:p.col});EPROJ.splice(i,1);continue}
+}
+
+// ── MAIN AI LOOP ──
+DIRECTOR.tick(dt);
+let pathsThisFrame=0; // limit A* calls per frame
+
+for(const e of E){
+    const et=ETYPES[e.type];
+    if(e.deathT>0)e.deathT=Math.max(0,e.deathT-dt);
+    if(!e.alive)continue;
+
+    // ── Apply velocity (smooth dodge/knockback) ──
+    if(e.vx||e.vy){
+        const vmag=Math.sqrt(e.vx*e.vx+e.vy*e.vy);
+        if(vmag>.001){
+            const step=Math.min(vmag,vmag*dt*.8); // move portion of velocity this frame
+            const svx=e.vx/vmag*step,svy=e.vy/vmag*step;
+            if(ok(e.x+svx,e.y+svy)){e.x+=svx;e.y+=svy}
+            else if(ok(e.x+svx,e.y)){e.x+=svx}
+            else if(ok(e.x,e.y+svy)){e.y+=svy}
+            else{e.vx=0;e.vy=0} // hit wall, stop
+            // Friction: decay velocity
+            e.vx*=Math.max(0,1-.12*dt);
+            e.vy*=Math.max(0,1-.12*dt);
+            // Update facing toward movement
+            if(vmag>.01)e.facing=Math.atan2(e.vy,e.vx);
+        }else{e.vx=0;e.vy=0}
+    }
+
+    // ── Flying movement ──
+    if(et.flies){
+        e.flyChangeCd-=dt;
+        if(e.flyChangeCd<=0){
+            // Pick new target height: considers player height, ceiling, randomness
+            const floor=cellFloor(e.x|0,e.y|0);
+            const ceil=sec(e.x|0,e.y|0).cH;
+            const maxH=Math.min(ceil-floor-.3, et.flyBase+et.flyRange);
+            const minH=et.flyBase*.5;
+            // Bias toward player eye height for combat, with randomness
+            const playerRelH=(P.z+EYE)-floor;
+            const biasH=Math.max(minH,Math.min(maxH,playerRelH+(Math.random()-.5)*.6));
+            const fd=Math.sqrt((e.x-P.x)**2+(e.y-P.y)**2);
+            const sees=fd<et.sight&&hasLOS(e.x,e.y,P.x,P.y);
+            e.flyTarget=sees?biasH:(minH+Math.random()*(maxH-minH));
+            e.flyChangeCd=20+Math.random()*30; // change frequently
+        }
+        // Smooth lerp to target
+        e.flyZ+=(e.flyTarget-e.flyZ)*Math.min(1,.08*dt);
+        // Gentle bob on top
+        e.flyZ+=Math.sin(Date.now()*.002+e.x*10)*.003;
+    }
+
+    // ── Timers ──
+    e.atkT-=dt;
+    e.pathT-=dt;
+    e.stateTimer+=dt;
+    if(e.staggerCooldown>0)e.staggerCooldown-=dt;
+    if(e.dodgeCd>0)e.dodgeCd-=dt;
+    if(e.decisionCd>0)e.decisionCd-=dt;
+    if(e.tauntCd>0)e.tauntCd-=dt;
+    if(e.repositionTimer>0)e.repositionTimer-=dt;
+    if(e.panicTimer>0)e.panicTimer-=dt;
+
+    // ── Falter meter decay (Doom 2016: burst damage staggers, chip damage doesn't) ──
+    if(e.falterDecay>0){e.falterDecay-=dt}
+    else{e.falterMeter=Math.max(0,e.falterMeter-1.5*dt)} // slow decay when not being hit
+
+    // ── Pain accumulator decay ──
+    if(e.painDecay>0){e.painDecay-=dt}
+    else{e.painAccum=Math.max(0,e.painAccum-0.5*dt)}
+    if(e.flinchTimer>0)e.flinchTimer-=dt;
+
+    // ── Stagger check (set in hitEnemy, runs here) ──
+    if(e.staggerTimer>0){
+        e.staggerTimer-=dt;
+        e.state='stagger';
+        // Staggered enemies stand still, vulnerable — visual: use flinchTimer for wobble
+        e.flinchTimer=e.staggerTimer;
+        continue; // skip all other AI while staggered
+    }
+
+    // ── Perception ──
+    const dx=e.x-P.x,dy=e.y-P.y,d=Math.sqrt(dx*dx+dy*dy);
+    const canSee=d<et.sight&&hasLOS(e.x,e.y,P.x,P.y);
+    if(e.hitT>0)e.alertT=200;
+    if(canSee){e.alertT=200;e.lastPx=P.x;e.lastPy=P.y}
+    if(e.alertT>0)e.alertT-=dt;
+
+    // ── Morale update ──
+    updateMorale(e,dt);
+
+    // ── Taunt interrupt (brief pause, intimidation) ──
+    if(e.tauntTimer>0){
+        e.tauntTimer-=dt;
+        e.state='taunt';
+        e.facing=Math.atan2(P.y-e.y,P.x-e.x); // face player during taunt
+        continue; // can't act while taunting
+    }
+
+    // ── PANIC CHECK (Halo: broken morale = flee) ──
+    if(e.morale<0.15&&e.panicTimer<=0){
+        e.panicTimer=60+Math.random()*60; // panic for 60-120 ticks
+    }
+    if(e.panicTimer>0){
+        e.state='panic';
+        // Run AWAY from player erratically
+        const fleeAng=Math.atan2(dy,dx)+(Math.random()-.5)*0.8;
+        const fx=e.x+Math.cos(fleeAng)*3,fy=e.y+Math.sin(fleeAng)*3;
+        tryMove(e,fx,fy,et.spd*1.3*dt);
+        // Zombies might fire blindly while fleeing
+        if(et.ai==='zombie'&&e.atkT<=0&&Math.random()<0.02*dt){
+            zombieHitscan(e,et,d,dx,dy);
+        }
+        continue;
+    }
+
+    // ── DODGE/SIDESTEP (react to player aiming at us) ──
+    // Check if player is roughly aiming at this enemy
+    if(e.dodgeCd<=0&&d>2&&d<10){
+        let aimAng=Math.atan2(e.y-P.y,e.x-P.x)-P.a;
+        while(aimAng>Math.PI)aimAng-=Math.PI*2;while(aimAng<-Math.PI)aimAng+=Math.PI*2;
+        if(Math.abs(aimAng)<0.08){ // player aiming right at us
+            const dodgeChance=et.ai==='imp'?0.35:et.ai==='caco'?0.25:et.ai==='zombie'?0.08:0.05;
+            if(Math.random()<dodgeChance*dt){
+                // Quick sidestep perpendicular to player direction
+                const perpAng=Math.atan2(dy,dx)+Math.PI/2*(Math.random()>.5?1:-1);
+                // Apply dodge as velocity IMPULSE (not teleport)
+                const dodgeSpeed=.15;
+                e.vx=Math.cos(perpAng)*dodgeSpeed;
+                e.vy=Math.sin(perpAng)*dodgeSpeed;
+                e.dodgeCd=30+Math.random()*20;
+            }
+        }
+    }
+
+    // ── STATE TRANSITION HELPER ──
+    const setState=(s)=>{if(e.state!==s){e.prevState=e.state;e.state=s;e.stateTimer=0}};
+
+    // ══════════════════════════════════════
+    // IDLE — not alerted
+    // ══════════════════════════════════════
+    if(e.alertT<=0){
+        setState('idle');
+        if(e.wanderT<=0){
+            e.wanderX=e.x+(Math.random()-0.5)*4;
+            e.wanderY=e.y+(Math.random()-0.5)*4;
+            e.wanderT=120+Math.random()*120;
+        }
+        e.wanderT-=dt;
+        tryMove(e,e.wanderX,e.wanderY,et.spd*.3*dt);
+        continue;
+    }
+
+    // ══════════════════════════════════════
+    // ALERTED — choose behavior based on type, morale, distance, attack token
+    // ══════════════════════════════════════
+
+    // ── Weighted decision making (runs on cooldown, not every frame) ──
+    if(e.decisionCd<=0){
+        e.decisionCd=15+Math.random()*20; // re-evaluate every 15-35 ticks
+
+        const hpFrac=e.hp/e.maxHp;
+        const hasToken=e.attackToken;
+        const tooClose=d<2;
+        const tooFar=d>et.prefDist+3;
+        const inRange=d>=et.prefDist-1.5&&d<=et.prefDist+2;
+
+        // ── Build weighted options per enemy type ──
+        const opts=[];
+
+        if(et.ai==='imp'){
+            // Imp: aggressive, fast, varied
+            if(d<1.8)                    opts.push({name:'melee',weight:5});
+            if(hasToken&&canSee&&inRange) opts.push({name:'strafe_shoot',weight:4});
+            if(!hasToken&&canSee&&inRange)opts.push({name:'circle_strafe',weight:3});
+            if(tooFar)                   opts.push({name:'chase',weight:5});
+            if(tooClose&&!canSee)        opts.push({name:'reposition',weight:3});
+            if(hpFrac<0.3)              opts.push({name:'retreat_shoot',weight:2.5});
+            if(e.tauntCd<=0&&d>3&&d<8&&Math.random()<0.15)
+                                         opts.push({name:'taunt',weight:1});
+            if(!canSee&&e.alertT>0)      opts.push({name:'hunt',weight:4});
+            // Imp can dodge-strafe even without token
+            if(canSee&&inRange)          opts.push({name:'dodge_strafe',weight:1.5});
+
+        }else if(et.ai==='zombie'){
+            // Zombie: slow, defensive, uses cover, peek-a-boo
+            if(d<1.5)                    opts.push({name:'melee',weight:3});
+            if(hasToken&&canSee)         opts.push({name:'aim_shoot',weight:4});
+            if(!hasToken&&canSee)        opts.push({name:'peek',weight:3});
+            if(tooFar)                   opts.push({name:'chase',weight:3});
+            if(tooClose)                 opts.push({name:'retreat',weight:4});
+            if(hpFrac<0.4)              opts.push({name:'retreat',weight:3});
+            if(!canSee&&e.alertT>0)      opts.push({name:'hunt',weight:2.5});
+            if(canSee&&!hasToken)        opts.push({name:'reposition',weight:2});
+            if(e.morale<0.35)            opts.push({name:'retreat',weight:3});
+
+        }else if(et.ai==='caco'){
+            // Caco: floater, keeps distance, splash artillery
+            if(d<1.8)                    opts.push({name:'melee',weight:2});
+            if(hasToken&&canSee&&d>3)    opts.push({name:'strafe_shoot',weight:5});
+            if(!hasToken&&canSee)        opts.push({name:'circle_strafe',weight:3});
+            if(d<et.prefDist-1.5)        opts.push({name:'retreat',weight:5});
+            if(tooFar)                   opts.push({name:'chase',weight:4});
+            if(!canSee&&e.alertT>0)      opts.push({name:'reposition',weight:3});
+            if(e.tauntCd<=0&&d>4&&Math.random()<0.1)
+                                         opts.push({name:'taunt',weight:1.5});
+            if(hpFrac<0.25)             opts.push({name:'retreat',weight:3});
+
+        }else if(et.ai==='pinky'){
+            // Pinky: aggressive charger, simple but terrifying
+            if(d<1.8)                    opts.push({name:'melee',weight:6});
+            if(d>3&&d<10&&canSee)        opts.push({name:'charge',weight:5});
+            if(d>10)                     opts.push({name:'chase',weight:5});
+            if(!canSee)                  opts.push({name:'hunt',weight:4});
+            if(e.tauntCd<=0&&d>3&&d<7&&Math.random()<0.2)
+                                         opts.push({name:'taunt',weight:2});
+            // Pinky rarely retreats, but might circle
+            if(d>2&&d<4)                 opts.push({name:'circle_strafe',weight:1.5});
+            if(hpFrac<0.2&&e.morale<0.3)opts.push({name:'retreat',weight:1.5});
+        }
+
+        // Fallback
+        if(opts.length===0)opts.push({name:'chase',weight:1});
+
+        const choice=weightedChoice(opts);
+        if(choice!==e.lastDecision||e.stateTimer>60){
+            e.lastDecision=choice;
+            setState(choice);
+        }
+    }
+
+    // ══════════════════════════════════════
+    // EXECUTE CURRENT STATE
+    // ══════════════════════════════════════
+
+    if(e.state==='melee'){
+        // ── MELEE ATTACK ──
+        if(d<1.8){
+            e.facing=Math.atan2(P.y-e.y,P.x-e.x);
+            if(e.atkT<=0){
+                const meleeDmg=et.ai==='pinky'?et.dmg:et.dmg;
+                P.hp=Math.max(0,P.hp-meleeDmg);P.dT=et.ai==='pinky'?30:20;
+                e.atkT=et.atkCd;e.shootAnim=25;
+                // Knockback impulse on melee
+                if(d>.01){
+                    const kb=et.ai==='pinky'?.2:.08;
+                    P.vx+=(P.x-e.x)/d*kb;P.vy+=(P.y-e.y)/d*kb;
+                }
+            }
+        }else{
+            // Lost melee range, re-evaluate
+            e.decisionCd=0;
+        }
+
+    }else if(e.state==='chase'){
+        // ── CHASE (pathfinding to player or last known position) ──
+        if(e.pathT<=0&&pathsThisFrame<3){
+            pathsThisFrame++;
+            const gx=canSee?P.x:e.lastPx, gy=canSee?P.y:e.lastPy;
+            e.pathTarget=findPath(e.x|0,e.y|0,gx|0,gy|0,100);
+            e.pathT=20;
+        }
+        const tgt=canSee?{x:P.x,y:P.y}:(e.pathTarget||{x:e.lastPx,y:e.lastPy});
+        const spd=et.ai==='pinky'?et.spd*1.2:et.spd;
+        tryMove(e,tgt.x,tgt.y,spd*dt);
+
+    }else if(e.state==='hunt'){
+        // ── HUNT — move to last known player position when LOS lost ──
+        if(e.pathT<=0){
+            e.pathTarget=findPath(e.x|0,e.y|0,e.lastPx|0,e.lastPy|0,150);
+            e.pathT=25;
+        }
+        const tgt=e.pathTarget||{x:e.lastPx,y:e.lastPy};
+        tryMove(e,tgt.x,tgt.y,et.spd*0.8*dt);
+        // Arrived at last known position? Wander briefly then re-evaluate
+        const huntDist=(e.x-e.lastPx)**2+(e.y-e.lastPy)**2;
+        if(huntDist<1){e.decisionCd=0;e.alertT=Math.min(e.alertT,40)}
+
+    }else if(e.state==='strafe_shoot'){
+        // ── STRAFE + SHOOT (Imp/Caco with attack token) ──
+        e.strafeCd-=dt;
+        if(e.strafeCd<=0){e.strafeDir*=-1;e.strafeCd=25+Math.random()*35}
+        const perpX=-dy/d*e.strafeDir,perpY=dx/d*e.strafeDir;
+        const spdMul=et.ai==='imp'?0.8:0.6;
+        if(!tryMove(e,e.x+perpX*.5,e.y+perpY*.5,et.spd*spdMul*dt)){
+            e.strafeDir*=-1; // reverse if blocked
+        }
+        // Shoot
+        if(e.atkT<=0&&canSee){
+            if(et.ai==='zombie')zombieHitscan(e,et,d,dx,dy);
+            else enemyShoot(e,et);
+        }
+        // Adjust distance: drift toward preferred range
+        if(d<et.prefDist-1){
+            tryMove(e,e.x+dx/d*.3,e.y+dy/d*.3,et.spd*.3*dt);
+        }else if(d>et.prefDist+1){
+            tryMove(e,e.x-dx/d*.3,e.y-dy/d*.3,et.spd*.3*dt);
+        }
+
+    }else if(e.state==='aim_shoot'){
+        // ── AIM AND SHOOT (Zombie with token — stand ground, fire) ──
+        e.facing=Math.atan2(P.y-e.y,P.x-e.x);
+        // Slight shuffle
+        if(Math.random()<0.03*dt){
+            const px3=-dy/d*e.strafeDir,py3=dx/d*e.strafeDir;
+            tryMove(e,e.x+px3*.2,e.y+py3*.2,et.spd*.3*dt);
+        }
+        if(e.atkT<=0&&canSee&&d<et.sight){
+            zombieHitscan(e,et,d,dx,dy);
+        }
+
+    }else if(e.state==='circle_strafe'){
+        // ── CIRCLE STRAFE — orbit player at preferred distance ──
+        e.circleAngle+=0.03*e.strafeDir*dt;
+        const targetX=P.x+Math.cos(e.circleAngle)*et.prefDist;
+        const targetY=P.y+Math.sin(e.circleAngle)*et.prefDist;
+        tryMove(e,targetX,targetY,et.spd*0.7*dt);
+        // facing set by tryMove — enemy faces direction of orbit
+        // Opportunistic shots (less frequent without token)
+        if(e.atkT<=0&&canSee&&Math.random()<0.02*dt){
+            if(et.ai==='zombie')zombieHitscan(e,et,d,dx,dy);
+            else if(et.projSpd>0)enemyShoot(e,et);
+        }
+
+    }else if(e.state==='dodge_strafe'){
+        // ── DODGE STRAFE — erratic lateral movement, harder to hit ──
+        if(e.strafeCd<=0){
+            e.strafeDir=Math.random()>.4?-e.strafeDir:e.strafeDir;
+            e.strafeCd=10+Math.random()*15; // very quick direction changes
+        }
+        e.strafeCd-=dt;
+        const perpX=-dy/d*e.strafeDir,perpY=dx/d*e.strafeDir;
+        tryMove(e,e.x+perpX*.6,e.y+perpY*.6,et.spd*1.1*dt);
+        // facing set by tryMove — shows enemy running sideways
+
+    }else if(e.state==='retreat'){
+        // ── RETREAT — back away from player ──
+        if(d>.1){
+            const retreatAng=Math.atan2(dy,dx)+(Math.random()-.5)*0.4;
+            const rx=e.x+Math.cos(retreatAng)*2,ry=e.y+Math.sin(retreatAng)*2;
+            tryMove(e,rx,ry,et.spd*0.8*dt);
+        }
+        // Zombies shoot while retreating
+        if(et.ai==='zombie'&&e.atkT<=0&&canSee){
+            zombieHitscan(e,et,d,dx,dy);
+        }
+        // Imps throw fireballs while retreating
+        if(et.ai==='imp'&&e.atkT<=0&&canSee&&Math.random()<0.04*dt){
+            enemyShoot(e,et);
+        }
+
+    }else if(e.state==='retreat_shoot'){
+        // ── RETREAT AND SHOOT — imp low health, backing up while firing ──
+        if(d>.1){
+            tryMove(e,e.x+dx/d*1.5,e.y+dy/d*1.5,et.spd*0.7*dt);
+        }
+        if(e.atkT<=0&&canSee){
+            enemyShoot(e,et);
+        }
+
+    }else if(e.state==='reposition'){
+        // ── REPOSITION — move to a better tactical position ──
+        if(!e.repositionTarget||e.repositionTimer<=0){
+            // Pick a position: toward player but offset laterally
+            const baseAng=Math.atan2(P.y-e.y,P.x-e.x);
+            const offset=(Math.random()-.5)*Math.PI*0.8;
+            const repDist=2+Math.random()*3;
+            const rx=e.x+Math.cos(baseAng+offset)*repDist;
+            const ry=e.y+Math.sin(baseAng+offset)*repDist;
+            if(ok(rx|0,ry|0)){
+                e.repositionTarget={x:rx,y:ry};
+            }else{
+                e.repositionTarget={x:e.x+(Math.random()-.5)*3,y:e.y+(Math.random()-.5)*3};
+            }
+            e.repositionTimer=50+Math.random()*30;
+        }
+        tryMove(e,e.repositionTarget.x,e.repositionTarget.y,et.spd*0.9*dt);
+        const repD=(e.x-e.repositionTarget.x)**2+(e.y-e.repositionTarget.y)**2;
+        if(repD<0.5)e.decisionCd=0; // arrived, re-evaluate
+
+    }else if(e.state==='peek'){
+        // ── PEEK-A-BOO (Zombie: hide, peek out, shoot, duck back) ──
+        if(e.peekState==='hidden'){
+            // Find cover direction (away from player)
+            const covDir=findCoverDir(e);
+            if(covDir){
+                tryMove(e,e.x+covDir.x*0.5,e.y+covDir.y*0.5,et.spd*0.4*dt);
+                e.coverDir=Math.atan2(covDir.y,covDir.x);
+            }
+            e.peekTimer-=dt;
+            if(e.peekTimer<=0){e.peekState='peeking';e.peekTimer=15+Math.random()*10}
+        }else if(e.peekState==='peeking'){
+            // Step out toward player briefly
+            const stepAng=Math.atan2(P.y-e.y,P.x-e.x);
+            tryMove(e,e.x+Math.cos(stepAng)*0.3,e.y+Math.sin(stepAng)*0.3,et.spd*0.6*dt);
+            e.facing=stepAng;
+            e.peekTimer-=dt;
+            if(e.peekTimer<=0){
+                e.peekState='shooting';e.peekTimer=8;
+                if(e.atkT<=0&&canSee)zombieHitscan(e,et,d,dx,dy);
+            }
+        }else if(e.peekState==='shooting'){
+            e.peekTimer-=dt;
+            e.facing=Math.atan2(P.y-e.y,P.x-e.x);
+            if(e.peekTimer<=0){e.peekState='ducking';e.peekTimer=12}
+        }else if(e.peekState==='ducking'){
+            // Step back toward cover
+            tryMove(e,e.x+Math.cos(e.coverDir)*0.3,e.y+Math.sin(e.coverDir)*0.3,et.spd*0.5*dt);
+            e.peekTimer-=dt;
+            if(e.peekTimer<=0){e.peekState='hidden';e.peekTimer=30+Math.random()*40}
+        }
+
+    }else if(e.state==='charge'){
+        // ── PINKY CHARGE — windup, then commit to straight-line bull rush ──
+        if(!e.charging){
+            // Windup phase: briefly pause, face player
+            e.chargeBuildup+=dt;
+            e.facing=Math.atan2(P.y-e.y,P.x-e.x);
+            e.shootAnim=e.chargeBuildup; // visual cue: attack pose during windup
+            if(e.chargeBuildup>=15){
+                // COMMIT: lock direction and charge
+                e.charging=true;
+                e.chargeDir=Math.atan2(P.y-e.y,P.x-e.x);
+                e.chargeTimer=40; // charge for 40 ticks max
+                e.chargeBuildup=0;
+            }
+        }else{
+            // Charging: move fast in locked direction (can't turn)
+            e.chargeTimer-=dt;
+            const cx2=e.x+Math.cos(e.chargeDir)*0.5;
+            const cy2=e.y+Math.sin(e.chargeDir)*0.5;
+            const moved=tryMove(e,cx2,cy2,et.spd*2.5*dt);
+            // Hit detection during charge
+            if(d<1.6){
+                P.hp=Math.max(0,P.hp-et.dmg*1.3);P.dT=35;
+                e.shootAnim=25;e.atkT=et.atkCd;
+                // Big knockback impulse
+                if(d>.01){P.vx+=(P.x-e.x)/d*.35;P.vy+=(P.y-e.y)/d*.35}
+                e.charging=false;e.chargeTimer=0;
+                e.decisionCd=0; // re-evaluate after impact
+            }
+            // End charge: hit wall or timer expired
+            if(!moved||e.chargeTimer<=0){
+                e.charging=false;e.chargeTimer=0;
+                e.decisionCd=0;
+                // Brief stun if hit wall
+                if(!moved){e.staggerTimer=10;e.flinchTimer=10}
+            }
+        }
+
+    }else if(e.state==='taunt'){
+        // ── TAUNT/ROAR — brief intimidation, then attack ──
+        e.facing=Math.atan2(P.y-e.y,P.x-e.x);
+        e.tauntTimer=12+Math.random()*10;
+        e.tauntCd=120+Math.random()*80; // don't taunt again for a while
+        e.shootAnim=8; // brief attack-pose visual
+        e.decisionCd=0; // immediately choose next action after taunt
+
+    }else{
+        // ── FALLBACK: chase ──
+        if(e.pathT<=0){
+            e.pathTarget=findPath(e.x|0,e.y|0,P.x|0,P.y|0,150);
+            e.pathT=25;
+        }
+        const tgt=canSee?{x:P.x,y:P.y}:(e.pathTarget||{x:e.lastPx,y:e.lastPy});
+        tryMove(e,tgt.x,tgt.y,et.spd*dt);
+    }
+
+    // ── Melee fallback: if very close regardless of state, consider melee ──
+    if(d<1.3&&e.atkT<=0&&e.state!=='melee'&&e.state!=='charge'){
+        P.hp=Math.max(0,P.hp-et.dmg*0.5);P.dT=12;e.atkT=et.atkCd*0.6;
+    }
+}
+} // end update()
+
+// ═══════════════════════════════════════════════════════
+// RENDER — portal DDA with sector heights
+//
+// Convention: cR = first wall row, fR = first floor row
+//   ceiling: [yT .. cR-1]   wall: [cR .. fR-1]   floor: [fR .. yB]
+// ═══════════════════════════════════════════════════════
+function px(x,y,r,g,b,z){
+    if(x<0||x>=W||y<0||y>=H)return;
+    const zi=y*W+x;
+    if(z!==undefined&&ZB2[zi]<z)return;
+    const i=zi<<2;D[i]=r;D[i+1]=g;D[i+2]=b;D[i+3]=255;
+    if(z!==undefined)ZB2[zi]=z;
+}
+
+// Textured floor strip — PER-PIXEL sector lookup + writes Z
+function tFloor(col,y0,y1,fZ,ez,rdx,rdy){
+    if(y0>y1)return;
+    const dz=(ez-fZ)*H;if(dz<=0)return;
+    for(let y=y0;y<=y1;y++){
+        const rd=y-HALF;if(rd<=0)continue;
+        const pd=dz/rd;if(pd<=0||pd>=FAR)continue;
+        const wx=P.x+rdx*pd,wy=P.y+rdy*pd;
+        const fmx=wx|0,fmy=wy|0;
+        const fs=(fmx>=0&&fmx<MW&&fmy>=0&&fmy<MH)?sec(fmx,fmy):{l:.9,t:[1,1,1],ft:1};
+        const tex=T[fs.ft]||T[1];
+        const tu=((wx*TX)|0)&(TX-1),tv=((wy*TX)|0)&(TX-1);
+        const ti=(tv*TX+tu)<<2;
+        const f=Math.max(.04,1-pd/FAR)*.75*fs.l;
+        px(col,y,Math.min(255,tex[ti]*f*fs.t[0])|0,Math.min(255,tex[ti+1]*f*fs.t[1])|0,Math.min(255,tex[ti+2]*f*fs.t[2])|0,pd);
+    }
+}
+// Textured ceiling strip — PER-PIXEL sector lookup + writes Z
+function tCeil(col,y0,y1,cZ,ez,rdx,rdy){
+    if(y0>y1)return;
+    const dz=(cZ-ez)*H;if(dz<=0)return;
+    for(let y=y0;y<=y1;y++){
+        const rd=HALF-y;if(rd<=0)continue;
+        const pd=dz/rd;if(pd<=0||pd>=FAR)continue;
+        const wx=P.x+rdx*pd,wy=P.y+rdy*pd;
+        const fmx=wx|0,fmy=wy|0;
+        const fs=(fmx>=0&&fmx<MW&&fmy>=0&&fmy<MH)?sec(fmx,fmy):{l:.9,t:[1,1,1],ct:2,sky:0};
+        if(fs.sky){
+            const skyT=y/HALF;
+            let sr=(5+skyT*25)|0,sg=(8+skyT*30)|0,sb=(25+skyT*50)|0;
+            const rayAng=P.a-FOV/2+(col/W)*FOV,elev=(HALF-y)/(H*.8);
+            const gx=Math.floor(rayAng*200),gy=Math.floor(elev*100);
+            const h2=((gx*2654435761)^(gy*2246822519))>>>0;
+            if((h2&0xFF)<4&&elev>.05){const cfx=(rayAng*200)-gx,cfy=(elev*100)-gy,scx=((h2>>8)&0xFF)/255,scy=((h2>>16)&0xFF)/255;
+            if(Math.abs(cfx-scx)+Math.abs(cfy-scy)<.15){sr=180+((h2>>24)&75);sg=sr;sb=sr}}
+            if(skyT>.7){const g2=(skyT-.7)/.3;sr=Math.min(255,sr+(g2*40)|0);sg=Math.min(255,sg+(g2*20)|0)}
+            px(col,y,sr,sg,sb); // sky: no Z write (stays FAR+1 → lighting skips)
+        }else{
+            const tex=T[fs.ct]||T[2];
+            const tu=((wx*TX)|0)&(TX-1),tv=((wy*TX)|0)&(TX-1);
+            const ti=(tv*TX+tu)<<2;
+            const f=Math.max(.03,1-pd/FAR)*.55*fs.l;
+            px(col,y,Math.min(255,tex[ti]*f*fs.t[0])|0,Math.min(255,tex[ti+1]*f*fs.t[1])|0,Math.min(255,tex[ti+2]*f*fs.t[2])|0); // ceiling: no Z write
+        }
+    }
+}
+
+function render(){
+    D32.fill(0xFF000000);
+    ZB2.fill(FAR+1);
+    const ez=P.z+EYE;
+    const pmx=P.x|0,pmy=P.y|0;
+    const ps=sec(pmx,pmy);
+    // Pitch: temporarily shift horizon line (affects ALL projection via HALF)
+    const savedHalf=HALF;
+    HALF=(H>>1)+Math.round(P.pitch);
+
+    for(let col=0;col<W;col++){
+        const ray=P.a-FOV/2+(col/W)*FOV;
+        const rdx=Math.cos(ray),rdy=Math.sin(ray);
+
+        let mx=pmx,my=pmy;
+        const ddx=Math.abs(1/rdx)||1e30,ddy=Math.abs(1/rdy)||1e30;
+        let sx,sy,sdx,sdy;
+        if(rdx<0){sx=-1;sdx=(P.x-mx)*ddx}else{sx=1;sdx=(mx+1-P.x)*ddx}
+        if(rdy<0){sy=-1;sdy=(P.y-my)*ddy}else{sy=1;sdy=(my+1-P.y)*ddy}
+
+        let yT=0,yB=H-1;
+        let pF=cellFloor(pmx,pmy), pC=ps.cH, pTi=ps.t, pLi=ps.l;
+        let pFT=T[ps.ft]||T[1], pCT=T[ps.ct]||T[2];
+
+        for(let step=0;step<48;step++){
+            let side;
+            if(sdx<sdy){sdx+=ddx;mx+=sx;side=0}else{sdy+=ddy;my+=sy;side=1}
+            if(mx<0||mx>=MW||my<0||my>=MH)break;
+
+            const dist=Math.max(.001,side===0?(mx-P.x+(1-sx)/2)/rdx:(my-P.y+(1-sy)/2)/rdy);
+            const fog=Math.max(.06,1-dist/FAR);
+            const dim=side===1?.6:1;
+
+            // texture U coord
+            let hu=side===0?P.y+dist*rdy:P.x+dist*rdx;hu-=Math.floor(hu);
+            let tx=(hu*TX)|0;
+            if(side===0&&rdx>0)tx=TX-tx-1;
+            if(side===1&&rdy<0)tx=TX-tx-1;
+
+            // project prev sector at this distance
+            const cR=Math.round(HALF-(pC-ez)/dist*H); // first wall row
+            const fR=Math.round(HALF+(ez-pF)/dist*H);  // first floor row
+
+            // ══ FENCE — DDA passes through, rendered separately as sprite-walls ══
+            if(isFence(MAP[my][mx])){
+                continue;
+            }
+
+            // ══ SOLID WALL ══
+            if(MAP[my][mx]>0){
+                tCeil(col,yT,Math.min(cR-1,yB),pC,ez,rdx,rdy);
+                tFloor(col,Math.max(fR,yT),yB,pF,ez,rdx,rdy);
+                // wall
+                const ws=sec(mx,my);const br=fog*dim*ws.l;
+                const wType=MAP[my][mx];const tex=T[wType];
+                const secH=pC-pF;const wH=fR-cR;
+                const tS=wH>0?(TX*Math.max(.01,secH))/wH:0;
+                const wy0=Math.max(cR,yT),wy1=Math.min(fR,yB+1);
+                let tP=(wy0-cR)*tS;
+                const doorY=wType===6?Math.round(fR-(wH/Math.max(.1,secH))*1.1):9999;
+                for(let y=wy0;y<wy1;y++){
+                    const ty=(tP|0)&(TX-1);tP+=tS;
+                    let ti,wtx;
+                    if(wType===6&&y>=doorY){
+                        const df=(y-doorY)/Math.max(1,fR-doorY);
+                        ti=(Math.min(TX-1,(df*TX)|0)*TX+tx)<<2;wtx=T[6];
+                    }else{
+                        ti=(ty*TX+tx)<<2;wtx=wType===6?T[1]:tex;
+                    }
+                    px(col,y,Math.min(255,wtx[ti]*br*ws.t[0])|0,Math.min(255,wtx[ti+1]*br*ws.t[1])|0,Math.min(255,wtx[ti+2]*br*ws.t[2])|0,dist);
+                }
+                ZBC[col]=dist;break;
+            }
+
+            // ══ PORTAL — open cell with possible height change ══
+            const nF=cellFloor(mx,my);
+            const ns=sec(mx,my);
+            const nC=ns.cH;
+            const br=fog*dim*ns.l;
+            const ncR=Math.round(HALF-(nC-ez)/dist*H);
+            const nfR=Math.round(HALF+(ez-nF)/dist*H);
+
+            // ── Ceiling transition ──
+            if(Math.abs(nC-pC)>.005){
+                tCeil(col,yT,Math.min(cR-1,yB),pC,ez,rdx,rdy);
+                if(nC<pC){ // ceiling DROPS → step wall visible (overhang)
+                    const stepTex=T[2];
+                    const s0=Math.max(cR,yT),s1=Math.min(ncR,yB+1);
+                    if(s0<s1){const tS2=(TX*(pC-nC))/Math.max(1,s1-s0);let tP2=0;for(let y=s0;y<s1;y++){const ty=(tP2|0)&(TX-1);tP2+=tS2;const ti=(ty*TX+tx)<<2;px(col,y,Math.min(255,stepTex[ti]*br*ns.t[0])|0,Math.min(255,stepTex[ti+1]*br*ns.t[1])|0,Math.min(255,stepTex[ti+2]*br*ns.t[2])|0,dist)}}
+                    yT=Math.max(yT,ncR);
+                }else{ // ceiling RISES → NOT visible from below, just clip
+                    yT=Math.max(yT,cR);
+                }
+            }
+
+            // ── Floor transition ──
+            if(Math.abs(nF-pF)>.005){
+                tFloor(col,Math.max(fR,yT),yB,pF,ez,rdx,rdy);
+                if(nF>pF){ // floor RISES → step wall visible (wall face from below)
+                    const stepTex=T[2];
+                    const s0=Math.max(nfR,yT),s1=Math.min(fR,yB+1);
+                    if(s0<s1){const tS2=(TX*(nF-pF))/Math.max(1,s1-s0);let tP2=0;for(let y=s0;y<s1;y++){const ty=(tP2|0)&(TX-1);tP2+=tS2;const ti=(ty*TX+tx)<<2;px(col,y,Math.min(255,stepTex[ti]*br*ns.t[0])|0,Math.min(255,stepTex[ti+1]*br*ns.t[1])|0,Math.min(255,stepTex[ti+2]*br*ns.t[2])|0,dist)}}
+                    yB=Math.min(yB,nfR-1);
+                }else{ // floor DROPS → NOT visible from above, just clip
+                    yB=Math.min(yB,fR-1);
+                }
+            }
+
+            pF=nF;pC=nC;pTi=ns.t;pLi=ns.l;
+            ZBC[col]=dist;
+            if(yT>=yB)break;
+        }
+    }
+
+    const ez2=P.z+EYE;
+    // ── Decals: bullet holes (dots) + laser burns (lines) ──
+    for(const dc2 of DECALS){
+        const alpha=Math.min(1,dc2.t/60);
+        if(alpha<.01)continue;
+        const dark=.35+.65*(1-alpha);
+
+        if(dc2.laser&&dc2.pts){
+            // LASER POLYLINE: draw connected points as burn trail
+            for(const pt of dc2.pts){
+                const ddx3=pt.x-P.x,ddy3=pt.y-P.y;
+                const dd3=Math.sqrt(ddx3*ddx3+ddy3*ddy3);
+                if(dd3<.2||dd3>FAR)continue;
+                let da3=Math.atan2(ddy3,ddx3)-P.a;
+                while(da3>Math.PI)da3-=Math.PI*2;while(da3<-Math.PI)da3+=Math.PI*2;
+                if(Math.abs(da3)>FOV/2+.15)continue;
+                const sx5=(.5+da3/FOV)*W|0;
+                const sy5=HALF+((ez2-pt.z)/dd3*H)|0;
+                const r2=Math.max(1,Math.round(H/dd3*.025));
+                for(let dy=-r2;dy<=r2;dy++)for(let dx=-r2;dx<=r2;dx++){
+                    if(dx*dx+dy*dy>r2*r2)continue;
+                    const fx=sx5+dx,fy=sy5+dy;
+                    if(fx<0||fx>=W||fy<0||fy>=H)continue;
+                    if(ZB2[fy*W+fx]<dd3-.3)continue;
+                    const i=(fy*W+fx)<<2;
+                    D[i]=D[i]*dark|0;D[i+1]=D[i+1]*dark|0;D[i+2]=D[i+2]*dark|0;
+                }
+            }
+        }else{
+            // DOT: bullet hole or plasma scorch
+            const ddx3=dc2.x-P.x,ddy3=dc2.y-P.y;
+            const dd3=Math.sqrt(ddx3*ddx3+ddy3*ddy3);
+            if(dd3<.2||dd3>FAR)continue;
+            let da3=Math.atan2(ddy3,ddx3)-P.a;
+            while(da3>Math.PI)da3-=Math.PI*2;while(da3<-Math.PI)da3+=Math.PI*2;
+            if(Math.abs(da3)>FOV/2+.2)continue;
+            const dsx3=(.5+da3/FOV)*W|0;
+            const dsy3=HALF+((ez2-dc2.z)/dd3*H)|0;
+            const dsz=Math.max(2,Math.round(H/dd3*(dc2.big?.08:.04)));
+            for(let dy=-dsz;dy<=dsz;dy++)for(let dx=-dsz;dx<=dsz;dx++){
+                if(dx*dx+dy*dy>dsz*dsz)continue;
+                const sx4=dsx3+dx,sy4=dsy3+dy;
+                if(sx4<0||sx4>=W||sy4<0||sy4>=H)continue;
+                if(ZB2[sy4*W+sx4]<dd3-.3)continue;
+                const i=(sy4*W+sx4)<<2;
+                D[i]=D[i]*dark|0;D[i+1]=D[i+1]*dark|0;D[i+2]=D[i+2]*dark|0;
+            }
+        }
+    }
+
+    // ── Live laser trail (while firing) ──
+    if(P._laserTrail&&P._laserTrail.length>0){
+        for(const pt of P._laserTrail){
+            const ddx3=pt.x-P.x,ddy3=pt.y-P.y;
+            const dd3=Math.sqrt(ddx3*ddx3+ddy3*ddy3);
+            if(dd3<.2||dd3>FAR)continue;
+            let da3=Math.atan2(ddy3,ddx3)-P.a;
+            while(da3>Math.PI)da3-=Math.PI*2;while(da3<-Math.PI)da3+=Math.PI*2;
+            if(Math.abs(da3)>FOV/2+.15)continue;
+            const sx5=(.5+da3/FOV)*W|0;
+            const sy5=HALF+((ez2-pt.z)/dd3*H)|0;
+            const r2=Math.max(1,Math.round(H/dd3*.025));
+            for(let dy=-r2;dy<=r2;dy++)for(let dx=-r2;dx<=r2;dx++){
+                if(dx*dx+dy*dy>r2*r2)continue;
+                const fx=sx5+dx,fy=sy5+dy;
+                if(fx<0||fx>=W||fy<0||fy>=H)continue;
+                if(ZB2[fy*W+fx]<dd3-.3)continue;
+                const i=(fy*W+fx)<<2;
+                D[i]=D[i]*.4|0;D[i+1]=D[i+1]*.4|0;D[i+2]=D[i+2]*.4|0;
+            }
+        }
+    }
+
+    // ── Fence segments: per-column ray-line intersection ──
+    const fenceH=1.6;
+    for(let col=0;col<W;col++){
+        const ray=P.a-FOV/2+(col/W)*FOV;
+        const rx=Math.cos(ray),ry=Math.sin(ray);
+        for(const seg of FENCE_SEGS){
+            // Ray-segment intersection (axis-aligned segments only)
+            let d,u; // d=perpendicular dist, u=position along segment [0..1]
+            if(seg.y0===seg.y1){
+                // Horizontal segment: y=seg.y0, x from seg.x0 to seg.x1
+                if(Math.abs(ry)<.0001)continue;
+                d=(seg.y0-P.y)/ry;
+                if(d<.1||d>FAR)continue;
+                const hitX=P.x+rx*d;
+                u=(hitX-seg.x0)/(seg.x1-seg.x0);
+            }else{
+                // Vertical segment: x=seg.x0, y from seg.y0 to seg.y1
+                if(Math.abs(rx)<.0001)continue;
+                d=(seg.x0-P.x)/rx;
+                if(d<.1||d>FAR)continue;
+                const hitY=P.y+ry*d;
+                u=(hitY-seg.y0)/(seg.y1-seg.y0);
+            }
+            if(u<0||u>1)continue; // miss
+            // Perpendicular distance for correct projection (no fisheye)
+            const pd=d; // already perp for axis-aligned
+            const fog3=Math.max(.1,1-pd/FAR)*.75;
+            const floorH=0; // fence at ground level
+            const ftopR=Math.round(HALF-(floorH+fenceH-ez2)/pd*H);
+            const fbotR=Math.round(HALF+(ez2-floorH)/pd*H);
+            const fy0=Math.max(0,ftopR),fy1=Math.min(H,fbotR);
+            if(fy0>=fy1)continue;
+            // Chain-link mesh pattern (rabitza)
+            const barPx=Math.round(u*64); // 0-63 position along segment
+            const fullH=fbotR-ftopR;
+            // Top and bottom frame rails
+            for(let y=fy0;y<fy1;y++){
+                if(ZB2[y*W+col]<=pd)continue;
+                const vf=(y-ftopR)/Math.max(1,fullH);
+                const vPx=Math.round(vf*64); // 0-63 vertical
+                const isFrame=vf<.03||vf>.97; // top/bottom rail
+                // Diamond mesh: diagonal lines crossing
+                const d1=(barPx+vPx)%5;  // diagonal /
+                const d2=(barPx-vPx+65)%5; // diagonal \
+                const isPost=(barPx%16<1); // vertical posts every 16px
+                const isMesh=(d1<1||d2<1||isPost);
+                if(isFrame||isMesh){
+                    const bright=isFrame?.9:.6;
+                    const c=Math.round(80*fog3*bright);
+                    const i=(y*W+col)<<2;
+                    D[i]=c;D[i+1]=c+3;D[i+2]=c+7;D[i+3]=255;
+                    ZB2[y*W+col]=pd;
+                }
+            }
+        }
+    }
+
+    // ── Sprites — per-pixel Z-buffer occlusion ──
+    const sorted=E.map(e=>({e,d:(P.x-e.x)**2+(P.y-e.y)**2})).sort((a,b)=>b.d-a.d);
+    for(const{e,d:d2}of sorted){
+        const dist=Math.sqrt(d2);if(dist<.3)continue;
+        if(!e.alive&&e.deathT<=0)continue;
+        let sa=Math.atan2(e.y-P.y,e.x-P.x)-P.a;
+        while(sa>Math.PI)sa-=Math.PI*2;while(sa<-Math.PI)sa+=Math.PI*2;
+        if(Math.abs(sa)>FOV/2+.35)continue;
+
+        const eF=cellFloor(e.x|0,e.y|0);
+        const eCenter=eF+.5+e.flyZ; // flyZ adds height for flying enemies
+        const vOff=((ez2-eCenter)/dist*H)|0;
+
+        const sx2=(.5+sa/FOV)*W|0,sh=Math.min(H*2,(H/dist)|0);
+        // Stagger/flinch wobble: oscillate sprite horizontally
+        const wobble=(e.staggerTimer>0||e.flinchTimer>0)?Math.round(Math.sin(Date.now()*.03)*3):0;
+        const dx2=sx2-(sh>>1)+wobble,dy2=((HALF-sh/2)|0)+vOff;
+        const fog2=Math.max(.06,1-dist/FAR);
+        const sd=getEnemySprite(e);
+        const al=e.alive?fog2:fog2*Math.min(1,e.deathT/30);
+        const isHit=e.hitT>0; // flash white on hit
+        const isStaggered=e.alive&&e.staggerTimer>0; // yellow tint when staggered
+        for(let c=Math.max(0,dx2);c<Math.min(W,dx2+sh);c++){
+            const tc=(((c-dx2)/sh)*64)|0;
+            for(let r=0;r<sh;r++){const sr=dy2+r;if(sr<0||sr>=H)continue;
+            if(ZB2[sr*W+c]<=dist)continue;
+            const tr2=((r/sh)*64)|0,ti=(tr2*64+tc)<<2;
+            if(sd[ti+3]<80)continue;
+            const i=(sr*W+c)<<2;
+            if(isHit){// white flash on damage
+                const hf=e.hitT/8;
+                D[i]=Math.min(255,(sd[ti]*al)|0+hf*200)|0;
+                D[i+1]=Math.min(255,(sd[ti+1]*al)|0+hf*200)|0;
+                D[i+2]=Math.min(255,(sd[ti+2]*al)|0+hf*200)|0;
+            }else if(isStaggered){// yellow/gold tint when staggered (glory kill window)
+                D[i]=Math.min(255,(sd[ti]*al*1.3)|0+40)|0;
+                D[i+1]=Math.min(255,(sd[ti+1]*al*1.1)|0+30)|0;
+                D[i+2]=(sd[ti+2]*al*0.5)|0;
+            }else{
+                D[i]=(sd[ti]*al)|0;D[i+1]=(sd[ti+1]*al)|0;D[i+2]=(sd[ti+2]*al)|0;
+            }
+            D[i+3]=255}}
+
+        // HP bar above enemy (only if alive and damaged)
+        if(e.alive&&e.hp<e.maxHp){
+            const barW=Math.round(sh*.6),barH=Math.max(2,sh/16|0);
+            const barX=sx2-barW/2|0,barY=dy2-barH-3;
+            const hpFrac=Math.max(0,e.hp/e.maxHp);
+            if(barY>=0&&barY<H){
+                for(let bx=Math.max(0,barX);bx<Math.min(W,barX+barW);bx++){
+                    if(ZB2[barY*W+bx]<=dist)continue;
+                    for(let by=barY;by<Math.min(H,barY+barH);by++){
+                        const i2=(by*W+bx)<<2;
+                        const filled=(bx-barX)/barW<hpFrac;
+                        D[i2]=filled?220:60;D[i2+1]=filled?30:20;D[i2+2]=filled?30:20;D[i2+3]=255;
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Decorations (trees, bushes, lamps, barrels) ──
+    const sortedD=DECORS.map(d=>({d,dist:Math.sqrt((P.x-d.x)**2+(P.y-d.y)**2)})).sort((a,b)=>b.dist-a.dist);
+    for(const{d:dc,dist:dd}of sortedD){
+        if(dd<.3||dd>FAR)continue;
+        const sd=DECOR_SPRITES[dc.type];if(!sd)continue;
+        let da=Math.atan2(dc.y-P.y,dc.x-P.x)-P.a;
+        while(da>Math.PI)da-=Math.PI*2;while(da<-Math.PI)da+=Math.PI*2;
+        if(Math.abs(da)>FOV/2+.3)continue;
+        const dsx=(.5+da/FOV)*W|0;
+        const scale=dc.type==='tree'?1.8:dc.type==='lamp'?2.0:dc.type==='barrel'?.6:1.0;
+        const dsh=Math.min(H*2,((H/dd)*scale)|0);
+        const df=cellFloor(dc.x|0,dc.y|0);
+        // Anchor sprite bottom to floor: project floor position, sprite grows upward
+        const floorScreenY=Math.round(HALF+(ez2-df)/dd*H); // floor row at this distance
+        const ddx2=dsx-(dsh>>1),ddy2=floorScreenY-dsh; // sprite bottom at floor, top = floor - height
+        for(let c=Math.max(0,ddx2);c<Math.min(W,ddx2+dsh);c++){
+            const tc=(((c-ddx2)/dsh)*64)|0;
+            for(let r=0;r<dsh;r++){const sr=ddy2+r;if(sr<0||sr>=H)continue;
+            if(ZB2[sr*W+c]<=dd)continue;
+            const tr2=((r/dsh)*64)|0,ti=(tr2*64+tc)<<2;
+            if(sd[ti+3]<80)continue;
+            const fog3=Math.max(.1,1-dd/FAR);
+            const i=(sr*W+c)<<2;
+            D[i]=(sd[ti]*fog3)|0;D[i+1]=(sd[ti+1]*fog3)|0;D[i+2]=(sd[ti+2]*fog3)|0;D[i+3]=255}}
+    }
+
+    // ── Plasma projectiles ──
+    for(const p of PROJ){
+        const pdx=p.x-P.x,pdy=p.y-P.y;
+        const pd=Math.sqrt(pdx*pdx+pdy*pdy);if(pd<.2||pd>FAR)continue;
+        let pa=Math.atan2(pdy,pdx)-P.a;
+        while(pa>Math.PI)pa-=Math.PI*2;while(pa<-Math.PI)pa+=Math.PI*2;
+        if(Math.abs(pa)>FOV/2+.2)continue;
+        const psx=(.5+pa/FOV)*W|0;
+        const pSize=Math.max(3,Math.round(H/pd*.12));
+        const psy=HALF+((ez2-p.z)/pd*H)|0;
+        // draw glowing plasma ball
+        for(let dy=-pSize;dy<=pSize;dy++)for(let dx=-pSize;dx<=pSize;dx++){
+            if(dx*dx+dy*dy>pSize*pSize)continue;
+            const sx3=psx+dx,sy3=psy+dy;
+            if(sx3<0||sx3>=W||sy3<0||sy3>=H)continue;
+            if(ZB2[sy3*W+sx3]<=pd)continue;
+            const i3=(sy3*W+sx3)<<2;
+            const bright2=1-Math.sqrt(dx*dx+dy*dy)/pSize;
+            D[i3]=Math.min(255,80+bright2*175)|0;D[i3+1]=Math.min(255,180+bright2*75)|0;D[i3+2]=255;D[i3+3]=255;
+        }
+    }
+
+    // ── Enemy projectiles (green balls) ──
+    for(const p of EPROJ){
+        const pdx=p.x-P.x,pdy=p.y-P.y;
+        const pd=Math.sqrt(pdx*pdx+pdy*pdy);if(pd<.2||pd>FAR)continue;
+        let pa=Math.atan2(pdy,pdx)-P.a;
+        while(pa>Math.PI)pa-=Math.PI*2;while(pa<-Math.PI)pa+=Math.PI*2;
+        if(Math.abs(pa)>FOV/2+.2)continue;
+        const psx=(.5+pa/FOV)*W|0;
+        const pSize=Math.max(3,Math.round(H/pd*p.sz));
+        const psy=HALF+((ez2-p.z)/pd*H)|0;
+        const [cr,cg,cb]=p.col;
+        for(let dy=-pSize;dy<=pSize;dy++)for(let dx=-pSize;dx<=pSize;dx++){
+            if(dx*dx+dy*dy>pSize*pSize)continue;
+            const sx3=psx+dx,sy3=psy+dy;
+            if(sx3<0||sx3>=W||sy3<0||sy3>=H)continue;
+            if(ZB2[sy3*W+sx3]<=pd)continue;
+            const i3=(sy3*W+sx3)<<2;
+            const b2=1-Math.sqrt(dx*dx+dy*dy)/pSize;
+            D[i3]=Math.min(255,cr*b2+50)|0;D[i3+1]=Math.min(255,cg*b2+30)|0;D[i3+2]=Math.min(255,cb*b2+20)|0;D[i3+3]=255;
+        }
+    }
+
+    // ── Hit markers + explosions ──
+    for(const h of HITS){
+        const hdx=h.x-P.x,hdy=h.y-P.y;
+        const hd=Math.sqrt(hdx*hdx+hdy*hdy);if(hd<.2||hd>FAR)continue;
+        let ha=Math.atan2(hdy,hdx)-P.a;
+        while(ha>Math.PI)ha-=Math.PI*2;while(ha<-Math.PI)ha+=Math.PI*2;
+        if(Math.abs(ha)>FOV/2+.1)continue;
+        const hsx=(.5+ha/FOV)*W|0;
+        const hsy=HALF+((ez2-h.z)/hd*H)|0;
+        const isBig=h.big;
+        const baseSize=isBig?.2:.06;
+        const hSize=Math.max(isBig?4:2,Math.round(H/hd*baseSize));
+        const maxT=isBig?15:12;
+        const hAlpha=h.t/maxT;
+        for(let dy=-hSize;dy<=hSize;dy++)for(let dx=-hSize;dx<=hSize;dx++){
+            const d2=dx*dx+dy*dy;if(d2>hSize*hSize)continue;
+            const sx4=hsx+dx,sy4=hsy+dy;
+            if(sx4<0||sx4>=W||sy4<0||sy4>=H)continue;
+            const i4=(sy4*W+sx4)<<2;
+            const bright2=1-Math.sqrt(d2)/hSize;
+            if(isBig){
+                // explosion: colored core + white center
+                const hc=h.col||[255,200,50];
+                const core=bright2>.5;
+                D[i4]=Math.min(255,D[i4]+(core?255:hc[0]*bright2)*hAlpha)|0;
+                D[i4+1]=Math.min(255,D[i4+1]+(core?255:hc[1]*bright2)*hAlpha)|0;
+                D[i4+2]=Math.min(255,D[i4+2]+(core?255:hc[2]*bright2)*hAlpha)|0;
+            }else{
+                const hc=h.col||[255,200,50];
+                D[i4]=Math.min(255,D[i4]+hc[0]*hAlpha*bright2)|0;
+                D[i4+1]=Math.min(255,D[i4+1]+hc[1]*hAlpha*bright2)|0;
+                D[i4+2]=Math.min(255,D[i4+2]+hc[2]*hAlpha*bright2)|0;
+            }
+            D[i4+3]=255;
+        }
+    }
+
+    // ── DYNAMIC LIGHTING — directly in pixel buffer (HALF still pitch-shifted) ──
+    // Collect light sources
+    const lights=[];
+    // Street lamps
+    for(const dc of DECORS){
+        if(dc.type==='lamp')lights.push({x:dc.x,y:dc.y,z:cellFloor(dc.x|0,dc.y|0)+1.8,r:255,g:200,b:90,rad:8,int:.3});
+    }
+    // Muzzle flash — screen-space light (not world-projected)
+    if(P.sT>0){
+        const fc=[[255,240,180],[255,180,50],[80,160,255],[40,120,255]][curGun]||[255,200,100];
+        const fi=P.sT/(GUNS[curGun].cd||1);
+        const mfR=Math.round(60*fi); // screen radius
+        if(mfR>3){
+            const mfx=W/2,mfy=H/2; // center of screen (where gun points)
+            const lr=fc[0]*fi*.25,lg=fc[1]*fi*.25,lb=fc[2]*fi*.25;
+            const x0=Math.max(0,mfx-mfR),x1=Math.min(W-1,mfx+mfR);
+            const y0=Math.max(0,mfy-mfR),y1=Math.min(H-1,mfy+mfR);
+            const invR=1/mfR;
+            for(let ly=y0;ly<=y1;ly++){const dy4=(ly-mfy)*invR,dy4sq=dy4*dy4,ro=ly*W;
+            for(let lx=x0;lx<=x1;lx++){const dx4=(lx-mfx)*invR,d2=dx4*dx4+dy4sq;
+            if(d2>1)continue;const att=1-Math.sqrt(d2);const i=(ro+lx)<<2;
+            D[i]=Math.min(255,D[i]+lr*att|0);D[i+1]=Math.min(255,D[i+1]+lg*att|0);D[i+2]=Math.min(255,D[i+2]+lb*att|0)}}
+        }
+    }
+    // Laser impact
+    if(P.laserOn&&P.laserHit){
+        const ps2=P.pitch/(H*.55);
+        lights.push({x:P.x+Math.cos(P.a)*P.laserDist,y:P.y+Math.sin(P.a)*P.laserDist,
+            z:P.z+EYE+ps2*P.laserDist,r:60,g:140,b:255,rad:2,int:.3+Math.random()*.1});
+    }
+    // Plasma bolts (limit to 4 nearest for performance)
+    const psorted=[...PROJ].sort((a,b)=>((a.x-P.x)**2+(a.y-P.y)**2)-((b.x-P.x)**2+(b.y-P.y)**2));
+    for(let pi=0;pi<Math.min(4,psorted.length);pi++){const p=psorted[pi];lights.push({x:p.x,y:p.y,z:p.z,r:50,g:130,b:255,rad:.8,int:.15})}
+    // Enemy projectiles (limit 3)
+    for(let pi=0;pi<Math.min(3,EPROJ.length);pi++){const p=EPROJ[pi];const c=p.col||[255,120,20];lights.push({x:p.x,y:p.y,z:p.z,r:c[0],g:c[1],b:c[2],rad:p.sz>.15?1.5:.6,int:.15})}
+    // Explosions (limit 3)
+    let ec=0;for(const h of HITS){if(ec>=3)break;if(h.t>3){const c=h.col||[255,200,50];lights.push({x:h.x,y:h.y,z:h.z,r:c[0],g:c[1],b:c[2],rad:h.big?2:1,int:h.t/(h.big?20:12)*.18});ec++}}
+
+    // Apply lights — WORLD-SPACE: light illuminates surfaces near it,
+    // not screen-space circles. Uses ZB2 to reconstruct pixel world position.
+    // Apply lights: simple Canvas2D overlay with additive blending
+    // Fast, no per-pixel Z scanning. LOS prevents light through walls.
+    if(lights.length>10){lights.sort((a,b)=>((a.x-P.x)**2+(a.y-P.y)**2)-((b.x-P.x)**2+(b.y-P.y)**2));lights.length=10}
+
+    HALF=savedHalf;
+    cx.putImageData(IMG,0,0);
+
+    // ── LIGHT OVERLAY (additive canvas2D) ──
+    cx.save();
+    cx.globalCompositeOperation='lighter';
+    for(const lt of lights){
+        const dx3=lt.x-P.x,dy3=lt.y-P.y;
+        const d3=Math.sqrt(dx3*dx3+dy3*dy3);
+        if(d3>FAR)continue;
+        // LOS check: skip if wall blocks view (but allow very close lights)
+        if(d3>1.5&&!hasLOS(P.x,P.y,lt.x,lt.y))continue;
+        let a3=Math.atan2(dy3,dx3)-P.a;
+        while(a3>Math.PI)a3-=Math.PI*2;while(a3<-Math.PI)a3+=Math.PI*2;
+        // Allow lights slightly behind camera (they illuminate nearby walls)
+        if(Math.abs(a3)>FOV/2+.6&&d3>lt.rad)continue;
+        const sx3=(.5+a3/FOV)*W;
+        const sy3=HALF+((ez2-lt.z)/Math.max(.2,d3)*H);
+        const scrR=Math.max(10,Math.min(W,(lt.rad/Math.max(.15,d3))*H));
+        const fogI=Math.max(.08,1-d3/FAR)*lt.int;
+        cx.globalAlpha=fogI;
+        const gr=cx.createRadialGradient(sx3,sy3,0,sx3,sy3,scrR);
+        gr.addColorStop(0,'rgb('+lt.r+','+lt.g+','+lt.b+')');
+        gr.addColorStop(.4,'rgba('+lt.r+','+lt.g+','+lt.b+',.3)');
+        gr.addColorStop(1,'rgba('+lt.r+','+lt.g+','+lt.b+',0)');
+        cx.fillStyle=gr;cx.beginPath();cx.arc(sx3,sy3,scrR,0,Math.PI*2);cx.fill();
+    }
+    cx.restore();
+
+    // ── LASER BEAM ──
+    if(P.laserOn&&curGun===3){
+        const ez3=P.z+EYE;
+        const ld=P.laserDist;
+        // Muzzle: bottom center of screen (gun tip)
+        const mx2=W/2, my2=H-118;
+        // Impact point: project world hit position to screen
+        // Hit is at distance ld along player's aim direction, at floor height
+        const hitFloor=0; // approximate floor at hit point
+        const hitZ=ez3; // laser is horizontal from eye
+        // Screen Y = HALF + (ez - hitZ) / ld * H — but hitZ=ez so it's HALF (horizon)
+        // Except pitch shifts the aim point
+        const pitchOff=P.pitch; // pixels of horizon shift
+        // The crosshair is at screen center (W/2, HALF - pitchShift... no, crosshair stays at screen center)
+        // The beam hits WHERE THE CROSSHAIR POINTS — that's screen center (W/2, H/2)
+        const endX=W/2+(Math.random()-.5)*.4;
+        const endY=H/2+(Math.random()-.5)*.4;
+        // Pulsating beam width
+        const t=Date.now()*.008;
+        const pulse=1+Math.sin(t*7)*.25+Math.sin(t*13)*.15+Math.sin(t*23)*.1; // multi-freq pulse
+        const nearW=(16+Math.random()*5)*pulse;
+        const farW=Math.max(2,(6-ld*.15+Math.random()*2))*pulse;
+        cx.save();
+        // Layer 1: wide outer glow
+        cx.beginPath();
+        const g1=nearW*1.5,g1f=farW*1.5;
+        cx.moveTo(mx2-g1/2,my2);cx.lineTo(endX-g1f/2,endY);
+        cx.lineTo(endX+g1f/2,endY);cx.lineTo(mx2+g1/2,my2);cx.closePath();
+        cx.globalAlpha=(.08+Math.random()*.03)*pulse;
+        cx.fillStyle='#04a';cx.fill();
+        // Layer 2: main beam body
+        cx.beginPath();
+        cx.moveTo(mx2-nearW/2,my2);cx.lineTo(endX-farW/2,endY);
+        cx.lineTo(endX+farW/2,endY);cx.lineTo(mx2+nearW/2,my2);cx.closePath();
+        cx.globalAlpha=.18+Math.random()*.06;
+        cx.fillStyle='#08f';cx.fill();
+        // Layer 3: bright core
+        const cNear=nearW*.45,cFar=farW*.5;
+        cx.beginPath();
+        cx.moveTo(mx2-cNear/2,my2);cx.lineTo(endX-cFar/2,endY);
+        cx.lineTo(endX+cFar/2,endY);cx.lineTo(mx2+cNear/2,my2);cx.closePath();
+        cx.globalAlpha=(.45+Math.random()*.15)*pulse;
+        cx.fillStyle='#4bf';cx.fill();
+        // Layer 4: hot white center
+        const hNear=nearW*.15,hFar=Math.max(.5,farW*.2);
+        cx.beginPath();
+        cx.moveTo(mx2-hNear/2,my2);cx.lineTo(endX-hFar/2,endY);
+        cx.lineTo(endX+hFar/2,endY);cx.lineTo(mx2+hNear/2,my2);cx.closePath();
+        cx.globalAlpha=.5+Math.random()*.3;
+        cx.fillStyle='#def';cx.fill();
+        // Impact spark — scales with distance (closer = bigger)
+        if(P.laserHit){
+            const distScale=Math.max(.3,1-ld/FAR);
+            const spkR=(24+Math.random()*18)*distScale*pulse;
+            cx.globalAlpha=(.5+Math.random()*.3)*distScale;
+            const gr=cx.createRadialGradient(endX,endY,0,endX,endY,spkR);
+            gr.addColorStop(0,'#fff');gr.addColorStop(.2,'#8df');gr.addColorStop(.5,'#4af');gr.addColorStop(1,'rgba(0,80,255,0)');
+            cx.fillStyle=gr;cx.beginPath();cx.arc(endX,endY,spkR+3,0,Math.PI*2);cx.fill();
+            // Tiny random sparks
+            for(let sp=0;sp<3;sp++){
+                const sa2=Math.random()*Math.PI*2,sr2=spkR*(1+Math.random());
+                cx.globalAlpha=.3+Math.random()*.3;
+                cx.fillStyle='#4cf';
+                cx.beginPath();cx.arc(endX+Math.cos(sa2)*sr2,endY+Math.sin(sa2)*sr2,1+Math.random()*2*distScale,0,Math.PI*2);cx.fill();
+            }
+        }
+        // Muzzle flash
+        cx.globalAlpha=.3+Math.random()*.15;
+        const mg=cx.createRadialGradient(mx2,my2,0,mx2,my2,12);
+        mg.addColorStop(0,'#fff');mg.addColorStop(.5,'#4bf');mg.addColorStop(1,'rgba(0,60,255,0)');
+        cx.fillStyle=mg;cx.beginPath();cx.arc(mx2,my2,14,0,Math.PI*2);cx.fill();
+        cx.restore();
+    }
+
+    // ── Gun ──
+    const w=GUNS[curGun];
+    const rec=curGun===3?(P.laserOn?(Math.random()-.5)*2:0):(P.sT>0?(P.sT/w.cd)*26:0), bob=P.walk?Math.sin(P.bob)*(curGun===3?1.5:5):0;
+    cx.drawImage(gunCanvases[curGun],W/2-60,H-138+rec+bob);
+    if(P.sT>w.cd*.6){
+        cx.save();cx.globalAlpha=((P.sT-w.cd*.6)/(w.cd*.4))*.9;
+        const gr=cx.createRadialGradient(W/2,H-138+rec,2,W/2,H-138+rec,w.flashR);
+        gr.addColorStop(0,'#fff');gr.addColorStop(.3,w.flash);gr.addColorStop(1,'rgba(0,0,0,0)');
+        cx.fillStyle=gr;cx.beginPath();cx.ellipse(W/2,H-138+rec,w.flashR,w.flashR*1.2,0,0,7);cx.fill();cx.restore()}
+
+    // damage
+    document.getElementById('dmg').style.background=P.dT>0?`rgba(180,0,0,${P.dT/25*.4})`:'transparent';
+    // HUD
+    document.getElementById('shp').textContent='♥ '+Math.max(0,P.hp);
+    document.getElementById('sk').textContent='KILLS '+P.kills;
+    document.getElementById('sa').textContent=w.name+' '+P.ammo[curGun];
+
+    // minimap
+    if(showMap){const mc=document.getElementById('mm').getContext('2d'),T2=3;mc.clearRect(0,0,96,96);
+    for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){mc.fillStyle=MAP[y][x]?'#555':'#111';mc.fillRect(x*T2,y*T2,T2-1,T2-1)}
+    for(const e of E){mc.fillStyle=e.alive?'#f33':'#422';mc.fillRect(e.x*T2-1,e.y*T2-1,3,3)}
+    mc.fillStyle='#0f0';mc.fillRect(P.x*T2-2,P.y*T2-2,5,5);
+    mc.strokeStyle='#0f0';mc.beginPath();mc.moveTo(P.x*T2,P.y*T2);mc.lineTo((P.x+Math.cos(P.a)*2.5)*T2,(P.y+Math.sin(P.a)*2.5)*T2);mc.stroke()}
+}
+
+// ═══ LOOP ═══
+let last=0;
+function frame(ts){const dt=Math.min((ts-last)/16.67,3);last=ts;update(dt);render();requestAnimationFrame(frame)}
+// Load PNG sprites + textures + decorations, then start game
+Promise.all([loadAllSprites(),loadTextures(),loadDecorSprites()]).then(()=>{
+    requestAnimationFrame(ts=>{last=ts;requestAnimationFrame(frame)});
+}).catch(()=>{
+    // fallback: start anyway with red squares
+    requestAnimationFrame(ts=>{last=ts;requestAnimationFrame(frame)});
+});
+</script></body></html>
