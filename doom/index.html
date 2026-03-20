@@ -600,6 +600,7 @@ const PROJ=[];  // {x,y,dx,dy,life,dmg}
 
 // ═══ HIT MARKERS ═══
 const HITS=[];  // {x,y,z,t} — world position + timer
+const DECALS=[]; // {x,y,z,t} — bullet holes, fade over time
 
 // ═══ STATE ═══
 const P={x:16.5,y:11.5,a:0,pitch:0,z:0,vz:0,grounded:true,hp:100,
@@ -693,7 +694,12 @@ cv.onclick=()=>{if(!locked)cv.requestPointerLock()};
 
 // ═══ HELPERS ═══
 function solid(mx,my){return mx<0||mx>=MW||my<0||my>=MH||MAP[my][mx]>0}
-function canMove(nx,ny){const r=.25;if(solid((nx+r)|0,(ny+r)|0)||solid((nx-r)|0,(ny+r)|0)||solid((nx+r)|0,(ny-r)|0)||solid((nx-r)|0,(ny-r)|0)||solid(nx|0,ny|0))return false;return cellFloor(nx|0,ny|0)-cellFloor(P.x|0,P.y|0)<=.35}
+function canMove(nx,ny){const r=.25;if(solid((nx+r)|0,(ny+r)|0)||solid((nx-r)|0,(ny+r)|0)||solid((nx+r)|0,(ny-r)|0)||solid((nx-r)|0,(ny-r)|0)||solid(nx|0,ny|0))return false;
+// Decor collision (lamps, barrels = circle colliders)
+for(const dc of DECORS){if(dc.type!=='lamp'&&dc.type!=='barrel')continue;
+const cr=dc.type==='lamp'?.2:.3; // lamp thinner, barrel wider
+const dx4=nx-dc.x,dy4=ny-dc.y;if(dx4*dx4+dy4*dy4<(r+cr)*(r+cr))return false}
+return cellFloor(nx|0,ny|0)-cellFloor(P.x|0,P.y|0)<=.35}
 // 5=S fence,7=N fence,8=E fence,9=W fence,10=SE corner,11=SW corner,12=NE corner,13=NW corner
 function isFence(v){return v>=5&&v<=13&&v!==6}
 function wallBlock(mx,my){return mx<0||mx>=MW||my<0||my>=MH||(MAP[my][mx]>0&&!isFence(MAP[my][mx]))} // fences don't block LOS
@@ -771,19 +777,39 @@ function shoot(){
     if(P.ammo[curGun]<w.ammoUse||P.sT>0)return;
     P.ammo[curGun]-=w.ammoUse;P.sT=w.cd;
 
+    // Helper: find wall hit point along ray for decal placement
+    function wallHitPoint(spread){
+        const ang=P.a+spread,rx=Math.cos(ang),ry=Math.sin(ang);
+        let mx3=P.x|0,my3=P.y|0;
+        const ddx3=Math.abs(1/rx)||1e30,ddy3=Math.abs(1/ry)||1e30;
+        let sx3,sy3,sdx3,sdy3;
+        if(rx<0){sx3=-1;sdx3=(P.x-mx3)*ddx3}else{sx3=1;sdx3=(mx3+1-P.x)*ddx3}
+        if(ry<0){sy3=-1;sdy3=(P.y-my3)*ddy3}else{sy3=1;sdy3=(my3+1-P.y)*ddy3}
+        for(let i=0;i<30;i++){let sd;
+            if(sdx3<sdy3){sdx3+=ddx3;mx3+=sx3;sd=0}else{sdy3+=ddy3;my3+=sy3;sd=1}
+            if(mx3<0||mx3>=MW||my3<0||my3>=MH)break;
+            if(MAP[my3][mx3]>0&&!isFence(MAP[my3][mx3])){
+                const d=sd===0?(mx3-P.x+(1-sx3)/2)/rx:(my3-P.y+(1-sy3)/2)/ry;
+                const hx=P.x+rx*d,hy=P.y+ry*d;
+                const bz=P.z+EYE+(P.pitch/(H*.55))*d;
+                const fl2=cellFloor(mx3,my3),cl2=sec(mx3,my3).cH;
+                return{x:hx,y:hy,z:Math.max(fl2+.05,Math.min(cl2-.05,bz)),d};
+            }}return null}
+
     if(curGun===0){
-        // PISTOL — precise hitscan, 35 dmg, long range
         const h=hitscan(0,0,16);
         if(h)hitEnemy(h.e,35);
+        {const wp=wallHitPoint(0);if(wp&&(!h||wp.d<h.d)&&DECALS.length<50)DECALS.push({x:wp.x,y:wp.y,z:wp.z,t:300})}
     }else if(curGun===1){
-        // SHOTGUN — 7 pellets in a cone, damage falls off with distance
         for(let p=0;p<7;p++){
             const sp=(Math.random()-.5)*.22;
             const h=hitscan(sp,0,12);
             if(h){
-                const falloff=Math.max(.2,1-h.d/12); // close=100%, far=20%
+                const falloff=Math.max(.2,1-h.d/12);
                 hitEnemy(h.e,Math.round(18*falloff));
             }
+            {const wp=wallHitPoint(sp);if(wp&&(!h||wp.d<h.d)&&DECALS.length<50)
+                DECALS.push({x:wp.x,y:wp.y,z:wp.z+(Math.random()-.5)*.4,t:300})}
         }
     }else if(curGun===2){
         // PLASMA — single bolt, fast auto-fire when held
@@ -833,6 +859,23 @@ function shoot(){
         }
         if(hitEnemy2)hitEnemy(hitEnemy2,3);
         P.laserOn=true;
+        // Laser burn trail — fixed point every few frames, rendered as polyline
+        if(hitType>0&&hitType<4){
+            if(!P._laserTrail)P._laserTrail=[];
+            const tr=P._laserTrail;
+            const last=tr.length?tr[tr.length-1]:null;
+            // Use same Z as laser trace hit point, clamped to wall surface
+            const tmx=lx|0,tmy=ly|0;
+            const tfl=cellFloor(tmx,tmy),tcl=sec(tmx,tmy).cH;
+            // Only place decal if hit point is on a surface (not in air)
+            if(lz>=tfl-.1&&lz<=tcl+.1){
+            const clz=Math.max(tfl+.02,Math.min(tcl-.02,lz));
+            if(!last||Math.abs(lx-last.x)>.03||Math.abs(ly-last.y)>.03||Math.abs(clz-last.z)>.03){
+                tr.push({x:lx,y:ly,z:clz});
+                if(tr.length>500)tr.shift();
+            }
+            } // end surface check
+        };
         P.laserDist=hitDist;
         P.laserHit=hitType>0;
     }
@@ -1021,11 +1064,18 @@ P.walk=mv;if(mv)P.bob+=.12*dt;
 if(P.sT>0)P.sT=Math.max(0,P.sT-dt);if(P.dT>0)P.dT=Math.max(0,P.dT-dt);
 // auto-fire for plasma and laser
 if(firing&&P.sT<=0&&curGun>=2)shoot();
-if(!firing||curGun!==3)P.laserOn=false;
+if(!firing||curGun!==3){P.laserOn=false;
+    // Freeze trail into decal when laser stops
+    if(P._laserTrail&&P._laserTrail.length>1){
+        if(DECALS.length<50)DECALS.push({pts:[...P._laserTrail],t:500,laser:true});
+        P._laserTrail=null;
+    }
+}
 // projectiles
 function explodeProj(p){
-    // explosion: big hit marker + splash damage
-    HITS.push({x:p.x,y:p.y,z:p.z,t:15,big:true});
+    HITS.push({x:p.x,y:p.y,z:p.z,t:15,big:true,col:[50,140,255]});
+    // Scorch mark decal (larger, longer lasting)
+    if(DECALS.length<50)DECALS.push({x:p.x,y:p.y,z:p.z,t:500,big:true});
     // splash damage to nearby enemies
     for(const e of E){if(!e.alive)continue;
         const ex=e.x-p.x,ey=e.y-p.y,d2=ex*ex+ey*ey;
@@ -1052,6 +1102,7 @@ for(let i=PROJ.length-1;i>=0;i--){
 }
 // hit markers
 for(let i=HITS.length-1;i>=0;i--){HITS[i].t-=dt;if(HITS[i].t<=0)HITS.splice(i,1)}
+for(let i=DECALS.length-1;i>=0;i--){DECALS[i].t-=dt;if(DECALS[i].t<=0)DECALS.splice(i,1)}
 // Cap arrays to prevent memory leak
 if(HITS.length>50)HITS.splice(0,HITS.length-50);
 if(EPROJ.length>30)EPROJ.splice(0,EPROJ.length-30);
@@ -1640,13 +1691,13 @@ function tCeil(col,y0,y1,cZ,ez,rdx,rdy){
             if((h2&0xFF)<4&&elev>.05){const cfx=(rayAng*200)-gx,cfy=(elev*100)-gy,scx=((h2>>8)&0xFF)/255,scy=((h2>>16)&0xFF)/255;
             if(Math.abs(cfx-scx)+Math.abs(cfy-scy)<.15){sr=180+((h2>>24)&75);sg=sr;sb=sr}}
             if(skyT>.7){const g2=(skyT-.7)/.3;sr=Math.min(255,sr+(g2*40)|0);sg=Math.min(255,sg+(g2*20)|0)}
-            px(col,y,sr,sg,sb,pd);
+            px(col,y,sr,sg,sb); // sky: no Z write (stays FAR+1 → lighting skips)
         }else{
             const tex=T[fs.ct]||T[2];
             const tu=((wx*TX)|0)&(TX-1),tv=((wy*TX)|0)&(TX-1);
             const ti=(tv*TX+tu)<<2;
             const f=Math.max(.03,1-pd/FAR)*.55*fs.l;
-            px(col,y,Math.min(255,tex[ti]*f*fs.t[0])|0,Math.min(255,tex[ti+1]*f*fs.t[1])|0,Math.min(255,tex[ti+2]*f*fs.t[2])|0,pd);
+            px(col,y,Math.min(255,tex[ti]*f*fs.t[0])|0,Math.min(255,tex[ti+1]*f*fs.t[1])|0,Math.min(255,tex[ti+2]*f*fs.t[2])|0); // ceiling: no Z write
         }
     }
 }
@@ -1765,8 +1816,80 @@ function render(){
         }
     }
 
-    // ── Fence segments: per-column ray-line intersection ──
     const ez2=P.z+EYE;
+    // ── Decals: bullet holes (dots) + laser burns (lines) ──
+    for(const dc2 of DECALS){
+        const alpha=Math.min(1,dc2.t/60);
+        if(alpha<.01)continue;
+        const dark=.35+.65*(1-alpha);
+
+        if(dc2.laser&&dc2.pts){
+            // LASER POLYLINE: draw connected points as burn trail
+            for(const pt of dc2.pts){
+                const ddx3=pt.x-P.x,ddy3=pt.y-P.y;
+                const dd3=Math.sqrt(ddx3*ddx3+ddy3*ddy3);
+                if(dd3<.2||dd3>FAR)continue;
+                let da3=Math.atan2(ddy3,ddx3)-P.a;
+                while(da3>Math.PI)da3-=Math.PI*2;while(da3<-Math.PI)da3+=Math.PI*2;
+                if(Math.abs(da3)>FOV/2+.15)continue;
+                const sx5=(.5+da3/FOV)*W|0;
+                const sy5=HALF+((ez2-pt.z)/dd3*H)|0;
+                const r2=Math.max(1,Math.round(H/dd3*.025));
+                for(let dy=-r2;dy<=r2;dy++)for(let dx=-r2;dx<=r2;dx++){
+                    if(dx*dx+dy*dy>r2*r2)continue;
+                    const fx=sx5+dx,fy=sy5+dy;
+                    if(fx<0||fx>=W||fy<0||fy>=H)continue;
+                    if(ZB2[fy*W+fx]<dd3-.3)continue;
+                    const i=(fy*W+fx)<<2;
+                    D[i]=D[i]*dark|0;D[i+1]=D[i+1]*dark|0;D[i+2]=D[i+2]*dark|0;
+                }
+            }
+        }else{
+            // DOT: bullet hole or plasma scorch
+            const ddx3=dc2.x-P.x,ddy3=dc2.y-P.y;
+            const dd3=Math.sqrt(ddx3*ddx3+ddy3*ddy3);
+            if(dd3<.2||dd3>FAR)continue;
+            let da3=Math.atan2(ddy3,ddx3)-P.a;
+            while(da3>Math.PI)da3-=Math.PI*2;while(da3<-Math.PI)da3+=Math.PI*2;
+            if(Math.abs(da3)>FOV/2+.2)continue;
+            const dsx3=(.5+da3/FOV)*W|0;
+            const dsy3=HALF+((ez2-dc2.z)/dd3*H)|0;
+            const dsz=Math.max(2,Math.round(H/dd3*(dc2.big?.08:.04)));
+            for(let dy=-dsz;dy<=dsz;dy++)for(let dx=-dsz;dx<=dsz;dx++){
+                if(dx*dx+dy*dy>dsz*dsz)continue;
+                const sx4=dsx3+dx,sy4=dsy3+dy;
+                if(sx4<0||sx4>=W||sy4<0||sy4>=H)continue;
+                if(ZB2[sy4*W+sx4]<dd3-.3)continue;
+                const i=(sy4*W+sx4)<<2;
+                D[i]=D[i]*dark|0;D[i+1]=D[i+1]*dark|0;D[i+2]=D[i+2]*dark|0;
+            }
+        }
+    }
+
+    // ── Live laser trail (while firing) ──
+    if(P._laserTrail&&P._laserTrail.length>0){
+        for(const pt of P._laserTrail){
+            const ddx3=pt.x-P.x,ddy3=pt.y-P.y;
+            const dd3=Math.sqrt(ddx3*ddx3+ddy3*ddy3);
+            if(dd3<.2||dd3>FAR)continue;
+            let da3=Math.atan2(ddy3,ddx3)-P.a;
+            while(da3>Math.PI)da3-=Math.PI*2;while(da3<-Math.PI)da3+=Math.PI*2;
+            if(Math.abs(da3)>FOV/2+.15)continue;
+            const sx5=(.5+da3/FOV)*W|0;
+            const sy5=HALF+((ez2-pt.z)/dd3*H)|0;
+            const r2=Math.max(1,Math.round(H/dd3*.025));
+            for(let dy=-r2;dy<=r2;dy++)for(let dx=-r2;dx<=r2;dx++){
+                if(dx*dx+dy*dy>r2*r2)continue;
+                const fx=sx5+dx,fy=sy5+dy;
+                if(fx<0||fx>=W||fy<0||fy>=H)continue;
+                if(ZB2[fy*W+fx]<dd3-.3)continue;
+                const i=(fy*W+fx)<<2;
+                D[i]=D[i]*.4|0;D[i+1]=D[i+1]*.4|0;D[i+2]=D[i+2]*.4|0;
+            }
+        }
+    }
+
+    // ── Fence segments: per-column ray-line intersection ──
     const fenceH=1.6;
     for(let col=0;col<W;col++){
         const ray=P.a-FOV/2+(col/W)*FOV;
@@ -1896,8 +2019,9 @@ function render(){
         const scale=dc.type==='tree'?1.8:dc.type==='lamp'?2.0:dc.type==='barrel'?.6:1.0;
         const dsh=Math.min(H*2,((H/dd)*scale)|0);
         const df=cellFloor(dc.x|0,dc.y|0);
-        const dvOff=((ez2-(df+scale*.5))/dd*H)|0;
-        const ddx2=dsx-(dsh>>1),ddy2=((HALF-dsh/2)|0)+dvOff;
+        // Anchor sprite bottom to floor: project floor position, sprite grows upward
+        const floorScreenY=Math.round(HALF+(ez2-df)/dd*H); // floor row at this distance
+        const ddx2=dsx-(dsh>>1),ddy2=floorScreenY-dsh; // sprite bottom at floor, top = floor - height
         for(let c=Math.max(0,ddx2);c<Math.min(W,ddx2+dsh);c++){
             const tc=(((c-ddx2)/dsh)*64)|0;
             for(let r=0;r<dsh;r++){const sr=ddy2+r;if(sr<0||sr>=H)continue;
@@ -1990,8 +2114,78 @@ function render(){
         }
     }
 
-    HALF=savedHalf; // restore after render
+    // ── DYNAMIC LIGHTING — directly in pixel buffer (HALF still pitch-shifted) ──
+    // Collect light sources
+    const lights=[];
+    // Street lamps
+    for(const dc of DECORS){
+        if(dc.type==='lamp')lights.push({x:dc.x,y:dc.y,z:cellFloor(dc.x|0,dc.y|0)+1.8,r:255,g:200,b:90,rad:8,int:.3});
+    }
+    // Muzzle flash — screen-space light (not world-projected)
+    if(P.sT>0){
+        const fc=[[255,240,180],[255,180,50],[80,160,255],[40,120,255]][curGun]||[255,200,100];
+        const fi=P.sT/(GUNS[curGun].cd||1);
+        const mfR=Math.round(60*fi); // screen radius
+        if(mfR>3){
+            const mfx=W/2,mfy=H/2; // center of screen (where gun points)
+            const lr=fc[0]*fi*.25,lg=fc[1]*fi*.25,lb=fc[2]*fi*.25;
+            const x0=Math.max(0,mfx-mfR),x1=Math.min(W-1,mfx+mfR);
+            const y0=Math.max(0,mfy-mfR),y1=Math.min(H-1,mfy+mfR);
+            const invR=1/mfR;
+            for(let ly=y0;ly<=y1;ly++){const dy4=(ly-mfy)*invR,dy4sq=dy4*dy4,ro=ly*W;
+            for(let lx=x0;lx<=x1;lx++){const dx4=(lx-mfx)*invR,d2=dx4*dx4+dy4sq;
+            if(d2>1)continue;const att=1-Math.sqrt(d2);const i=(ro+lx)<<2;
+            D[i]=Math.min(255,D[i]+lr*att|0);D[i+1]=Math.min(255,D[i+1]+lg*att|0);D[i+2]=Math.min(255,D[i+2]+lb*att|0)}}
+        }
+    }
+    // Laser impact
+    if(P.laserOn&&P.laserHit){
+        const ps2=P.pitch/(H*.55);
+        lights.push({x:P.x+Math.cos(P.a)*P.laserDist,y:P.y+Math.sin(P.a)*P.laserDist,
+            z:P.z+EYE+ps2*P.laserDist,r:60,g:140,b:255,rad:2,int:.3+Math.random()*.1});
+    }
+    // Plasma bolts (limit to 4 nearest for performance)
+    const psorted=[...PROJ].sort((a,b)=>((a.x-P.x)**2+(a.y-P.y)**2)-((b.x-P.x)**2+(b.y-P.y)**2));
+    for(let pi=0;pi<Math.min(4,psorted.length);pi++){const p=psorted[pi];lights.push({x:p.x,y:p.y,z:p.z,r:50,g:130,b:255,rad:.8,int:.15})}
+    // Enemy projectiles (limit 3)
+    for(let pi=0;pi<Math.min(3,EPROJ.length);pi++){const p=EPROJ[pi];const c=p.col||[255,120,20];lights.push({x:p.x,y:p.y,z:p.z,r:c[0],g:c[1],b:c[2],rad:p.sz>.15?1.5:.6,int:.15})}
+    // Explosions (limit 3)
+    let ec=0;for(const h of HITS){if(ec>=3)break;if(h.t>3){const c=h.col||[255,200,50];lights.push({x:h.x,y:h.y,z:h.z,r:c[0],g:c[1],b:c[2],rad:h.big?2:1,int:h.t/(h.big?20:12)*.18});ec++}}
+
+    // Apply lights — WORLD-SPACE: light illuminates surfaces near it,
+    // not screen-space circles. Uses ZB2 to reconstruct pixel world position.
+    // Apply lights: simple Canvas2D overlay with additive blending
+    // Fast, no per-pixel Z scanning. LOS prevents light through walls.
+    if(lights.length>10){lights.sort((a,b)=>((a.x-P.x)**2+(a.y-P.y)**2)-((b.x-P.x)**2+(b.y-P.y)**2));lights.length=10}
+
+    HALF=savedHalf;
     cx.putImageData(IMG,0,0);
+
+    // ── LIGHT OVERLAY (additive canvas2D) ──
+    cx.save();
+    cx.globalCompositeOperation='lighter';
+    for(const lt of lights){
+        const dx3=lt.x-P.x,dy3=lt.y-P.y;
+        const d3=Math.sqrt(dx3*dx3+dy3*dy3);
+        if(d3>FAR)continue;
+        // LOS check: skip if wall blocks view (but allow very close lights)
+        if(d3>1.5&&!hasLOS(P.x,P.y,lt.x,lt.y))continue;
+        let a3=Math.atan2(dy3,dx3)-P.a;
+        while(a3>Math.PI)a3-=Math.PI*2;while(a3<-Math.PI)a3+=Math.PI*2;
+        // Allow lights slightly behind camera (they illuminate nearby walls)
+        if(Math.abs(a3)>FOV/2+.6&&d3>lt.rad)continue;
+        const sx3=(.5+a3/FOV)*W;
+        const sy3=HALF+((ez2-lt.z)/Math.max(.2,d3)*H);
+        const scrR=Math.max(10,Math.min(W,(lt.rad/Math.max(.15,d3))*H));
+        const fogI=Math.max(.08,1-d3/FAR)*lt.int;
+        cx.globalAlpha=fogI;
+        const gr=cx.createRadialGradient(sx3,sy3,0,sx3,sy3,scrR);
+        gr.addColorStop(0,'rgb('+lt.r+','+lt.g+','+lt.b+')');
+        gr.addColorStop(.4,'rgba('+lt.r+','+lt.g+','+lt.b+',.3)');
+        gr.addColorStop(1,'rgba('+lt.r+','+lt.g+','+lt.b+',0)');
+        cx.fillStyle=gr;cx.beginPath();cx.arc(sx3,sy3,scrR,0,Math.PI*2);cx.fill();
+    }
+    cx.restore();
 
     // ── LASER BEAM ──
     if(P.laserOn&&curGun===3){
